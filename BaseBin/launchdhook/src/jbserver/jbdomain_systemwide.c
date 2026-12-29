@@ -120,6 +120,13 @@ int systemwide_trust_file(audit_token_t *processToken, int rfd, struct siginfo *
 		}
 	}
 
+	if (ksymbol(SPTMArgs) && gSystemInfo.jailbreakInfo.rootPath && gSystemInfo.jailbreakInfo.rootPath[0]) {
+		char path[PATH_MAX];
+		if (fcntl(fd, F_GETPATH, path) == 0 && string_has_prefix(path, gSystemInfo.jailbreakInfo.rootPath)) {
+			csadhoc_fix_executable(path);
+		}
+	}
+
 	struct siginfo *sigInfos = NULL;
 	uint32_t sigInfoCount = 0;
 	int r = 0;

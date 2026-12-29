@@ -1,9 +1,82 @@
 <img src="https://github.com/opa334/Dopamine/assets/52459150/ed04dd3e-d879-456d-9aa3-d4ed44819c7e" width="64" />
 
-# Dopamine
+# Dopamine (Terminus Fork)
 
-A rootless semi-untethered jailbreak for iOS 15.0 - 17.3.1 (arm64e), iOS 15.0 - 18.7.1, 26.0 - 26.0.1 (A12/A13) and iOS 15.0 - 18.7.1 (arm64). More details will follow here soon.
+A rootless semi-untethered jailbreak based on [Dopamine](https://github.com/opa334/Dopamine), extended with the [Terminus](https://github.com/Revealer-team/Terminus) ANE kernel exploit to support iOS 27.0 - 27.2.1 on A12/A13 devices.
 
-Please note that all issues related to version support will be deleted without response.
+## Supported Versions
 
-Official website / download: https://ellekit.space/dopamine/
+- **A12/A13 (arm64e, PPL/TXM):** iOS 15.0 - 18.7.1, iOS 26.0 - 26.0.1, iOS 27.0 - 27.2.1
+- **Other arm64e devices (PPL/SPTM):** iOS 15.0 - 17.3.1 (PPL), iOS 17.0 - 17.3.1 (SPTM)
+- **arm64:** iOS 15.0 - 18.7.1
+
+> **Verification note:** The complete jailbreak chain has been verified on iPhone 11 Pro Max (`iPhone12,5`) running iOS 27.2 (`24B119`). Other iOS 27.0 - 27.2.1 devices and builds derive their kernel/ANE layout at runtime and have not been individually validated.
+
+## iOS 27 / Terminus Changes
+
+- Integrated **Terminus** as a Dopamine kernel exploit framework (`Terminus` target, priority 1200):
+  - LZFSE `bvxn`/`decmpfs` KASLR disclosure.
+  - HWX `PlanarMap` plane ID out-of-bounds write primitives (zero / max / exact write).
+  - `host_statistics64` cache redirection for kernel read.
+  - Persistent Unix socket KRW carrier after ANE initialization.
+- Updated **XPF** for iOS 27.2:
+  - `arm_vm_init`-based `cpu_ttep` fallback when `start_first_cpu` no longer branches to it.
+  - iOS 27.2+ base set including `kernelSymbol.pid_hash`.
+- Adapted **momentarius** for iOS 27 SPTM/TXM on A13:
+  - `cpuTTEP` + `phystokv` root resolution.
+  - TTBR alias lookup, shared L3 window pool, self-referential mapping.
+  - GPU power-cycle PTE visibility and multi-window verified physical writes.
+- Added **iOS 27 userspace compatibility fixes**:
+  - ucred hash awareness with `proc_ucred_borrow` / `proc_ucred_return`.
+  - `csadhoc_fix_executable` for ad-hoc executables without a Team ID.
+  - `uicache` / LaunchServices registration fix for `registerContainerizedApplicationWithInfoDictionaries:...`.
+  - Sileo 2.5.1 executable/`giveMeRoot` fix, trust cache entry, `dhinakg-keyring`, and package list permissions.
+  - Bootstrap layout validation and extraction fixes.
+  - WLAN / cellular permission entries in `CellularUsage.db`.
+
+## Runtime Requirements (iOS 27)
+
+Before running the iOS 27 jailbreak, place the following files matching the target device and iOS build inside the Dopamine app's `Documents` directory:
+
+- `Documents/kernelcache` — raw `kernelcache.release.*` matching the exact iOS build.
+- `Documents/sptm.img4` — matching SPTM firmware image.
+- `Documents/txm.img4` — matching TXM firmware image.
+
+The device must be unlocked and the app in the foreground during initial exploitation.
+
+## Building
+
+1. Download the Procursus bootstrap archives:
+
+   ```bash
+   cd Application/Dopamine/Resources
+   bash download_bootstraps.sh
+   ```
+
+2. Build BaseBin (with Theos installed):
+
+   ```bash
+   make -C BaseBin THEOS=/opt/theos BUILD_STANDALONE=0
+   ```
+
+3. Build and sign `Application/Dopamine.xcodeproj` with Xcode for iOS.
+
+4. Install the resulting `Dopamine.app` to the device and copy the runtime files listed above into its `Documents` directory.
+
+## Debug Self-Test Entry Points
+
+The app keeps argument-based self-test entry points for validation:
+
+```text
+terminus-state
+terminus-selftest
+terminus-jb-selftest [finalize]
+```
+
+## Credits and License
+
+- [opa334/Dopamine](https://github.com/opa334/Dopamine)
+- [Revealer-team/Terminus](https://github.com/Revealer-team/Terminus)
+- [opa334/XPF](https://github.com/opa334/XPF), [opa334/ChOma](https://github.com/opa334/ChOma), momentarius, Procursus, Sileo and all upstream contributors.
+
+This project follows the licenses of the upstream components. See `LICENSE.md` and `Application/Dopamine/Resources/LICENSE_*.md` for details.

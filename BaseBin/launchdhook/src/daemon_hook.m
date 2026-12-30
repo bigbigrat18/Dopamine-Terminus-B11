@@ -31,25 +31,38 @@ void xpc_dictionary_add_launch_daemon_plist_at_path(xpc_object_t xdict, const ch
 	}
 }
 
+extern void dbg_log(const char *fmt, ...);
+
 xpc_object_t (*xpc_dictionary_get_value_orig)(xpc_object_t xdict, const char *key);
 xpc_object_t xpc_dictionary_get_value_hook(xpc_object_t xdict, const char *key)
 {
 	xpc_object_t origXvalue = xpc_dictionary_get_value_orig(xdict, key);
 	if (!strcmp(key, "LaunchDaemons")) {
+		dbg_log("[daemon_hook] LaunchDaemons key intercepted! origXvalue type=%s",
+			origXvalue ? xpc_type_get_name(xpc_get_type(origXvalue)) : "(null)");
 		if (xpc_get_type(origXvalue) == XPC_TYPE_DICTIONARY) {
-			for (NSString *daemonPlistName in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:JBROOT_PATH(@"/basebin/LaunchDaemons") error:nil]) {
+			NSError *bbErr = nil;
+			NSArray *bbDaemons = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:JBROOT_PATH(@"/basebin/LaunchDaemons") error:&bbErr];
+			dbg_log("[daemon_hook] basebin LaunchDaemons: %s (err: %s)",
+				bbDaemons.description.UTF8String ?: "(null)", bbErr.description.UTF8String ?: "none");
+			for (NSString *daemonPlistName in bbDaemons) {
 				if ([daemonPlistName.pathExtension isEqualToString:@"plist"]) {
-					xpc_dictionary_add_launch_daemon_plist_at_path(origXvalue, [JBROOT_PATH(@"/basebin/LaunchDaemons") stringByAppendingPathComponent:daemonPlistName].fileSystemRepresentation);
+					NSString *fullPath = [JBROOT_PATH(@"/basebin/LaunchDaemons") stringByAppendingPathComponent:daemonPlistName];
+					dbg_log("[daemon_hook] adding basebin daemon: %s", fullPath.fileSystemRepresentation);
+					xpc_dictionary_add_launch_daemon_plist_at_path(origXvalue, fullPath.fileSystemRepresentation);
 				}
 			}
-			for (NSString *daemonPlistName in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:JBROOT_PATH(@"/Library/LaunchDaemons") error:nil]) {
+			NSError *libErr = nil;
+			NSArray *libDaemons = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:JBROOT_PATH(@"/Library/LaunchDaemons") error:&libErr];
+			dbg_log("[daemon_hook] Library LaunchDaemons: %s (err: %s)",
+				libDaemons.description.UTF8String ?: "(null)", libErr.description.UTF8String ?: "none");
+			for (NSString *daemonPlistName in libDaemons) {
 				if ([daemonPlistName.pathExtension isEqualToString:@"plist"]) {
-					xpc_dictionary_add_launch_daemon_plist_at_path(origXvalue, [JBROOT_PATH(@"/Library/LaunchDaemons") stringByAppendingPathComponent:daemonPlistName].fileSystemRepresentation);
+					NSString *fullPath = [JBROOT_PATH(@"/Library/LaunchDaemons") stringByAppendingPathComponent:daemonPlistName];
+					dbg_log("[daemon_hook] adding library daemon: %s", fullPath.fileSystemRepresentation);
+					xpc_dictionary_add_launch_daemon_plist_at_path(origXvalue, fullPath.fileSystemRepresentation);
 				}
 			}
-
-			// mtmergeprops reloads the touch controller firmware, which already happened on the initial boot.
-			// Running it again after a userspace reboot can leave touch dead on some aftermarket displays, so skip it.
 			xpc_dictionary_set_value(origXvalue, "/System/Library/LaunchDaemons/com.apple.mtmergeprops.plist", NULL);
 		}
 	}

@@ -13,6 +13,7 @@
 #include <sys/param.h>
 #include <sys/mount.h>
 #include <kern_memorystatus.h>
+#include <stdarg.h>
 
 #import "hookd_provider.h"
 #import <libjailbreak/hookd.h>
@@ -31,6 +32,21 @@
 #import "asl.h"
 
 bool gInEarlyBoot = true;
+
+static FILE *gDebugLog = NULL;
+void dbg_log(const char *fmt, ...) {
+	if (!gDebugLog) {
+		gDebugLog = fopen("/var/tmp/launchhook_debug.log", "a");
+	}
+	if (gDebugLog) {
+		va_list ap;
+		va_start(ap, fmt);
+		vfprintf(gDebugLog, fmt, ap);
+		va_end(ap);
+		fputc('\n', gDebugLog);
+		fflush(gDebugLog);
+	}
+}
 
 void abort_with_reason(uint32_t reason_namespace, uint64_t reason_code, const char *reason_string, uint64_t reason_flags);
 extern void systemwide_domain_set_enabled(bool enabled);
@@ -87,9 +103,9 @@ int sysctlbyname_hook(const char *name, void *oldp, size_t *oldlenp, void *newp,
 
 __attribute__((constructor)) static void initializer(void)
 {
+	dbg_log("=== launchhook constructor start (pid=%d) ===", getpid());
 	crashreporter_start();
 
-	// Retrieve jbroot path early based on our dylib path (<JBROOT>/basebin/launchd) so we can use JBROOT_PATH before boomerang_recoverPrimitives
 	@autoreleasepool {
 		Dl_info selfInfo;
 		if (dladdr(&initializer, &selfInfo) != 0) {
@@ -97,9 +113,8 @@ __attribute__((constructor)) static void initializer(void)
 			gSystemInfo.jailbreakInfo.rootPath = strdup(selfPath.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.fileSystemRepresentation);
 		}
 	}
+	dbg_log("jbroot: %s", gSystemInfo.jailbreakInfo.rootPath ?: "(null)");
 
-	// If we performed a jbupdate before the userspace reboot, these vars will be set
-	// In that case, we want to run finalizers
 	const char *jbupdatePrevVersion = getenv("JBUPDATE_PREV_VERSION");
 	const char *jbupdateNewVersion = getenv("JBUPDATE_NEW_VERSION");
 	if (jbupdatePrevVersion && jbupdateNewVersion) {
@@ -108,13 +123,7 @@ __attribute__((constructor)) static void initializer(void)
 
 	bool firstLoad = false;
 	if (getenv("DOPAMINE_INITIALIZED") != 0) {
-		// If Dopamine was initialized before, we assume we're coming from a userspace reboot
-
-		// Stock bug: These prefs wipe themselves after a reboot (they contain a boot time and this is matched when they're loaded)
-		// But on userspace reboots, they apparently do not get wiped as the boot time doesn't change
-		// We could try to change the boot time ourselves, but I'm worried of potential side effects
-		// So we just wipe the offending preferences ourselves
-		// In practice this fixes nano launch daemons not being loaded after the userspace reboot, resulting in certain apple watch features breaking
+		dbg_log("DOPAMINE_INITIALIZED set — userspace reboot path");
 		if (!access("/var/mobile/Library/Preferences/com.apple.NanoRegistry.NRRootCommander.volatile.plist", W_OK)) {
 			remove("/var/mobile/Library/Preferences/com.apple.NanoRegistry.NRRootCommander.volatile.plist");
 		}
@@ -126,16 +135,18 @@ __attribute__((constructor)) static void initializer(void)
 		gFreeBootLogoBeforeBackboardd = YES;
 	}
 	else {
-		// Here we should have been injected into a live launchd on the fly
-		// In this case, we are not in early boot...
+		dbg_log("first load — live injection path");
 		gInEarlyBoot = false;
 		firstLoad = true;
 	}
 
+	dbg_log("boomerang_recoverPrimitives(firstLoad=%d) ...", firstLoad);
 	int err = boomerang_recoverPrimitives(firstLoad, true);
+	dbg_log("boomerang_recoverPrimitives returned %d", err);
 	if (err != 0) {
 		char msg[1000];
 		snprintf(msg, 1000, "Dopamine: Failed to recover primitives (error %d), cannot continue.", err);
+		dbg_log("FATAL: %s", msg);
 		abort_with_reason(7, 1, msg, 0);
 		return;
 	}
@@ -146,50 +157,43 @@ __attribute__((constructor)) static void initializer(void)
 		unsetenv("JBUPDATE_NEW_VERSION");
 	}
 
+	dbg_log("cs_allow_invalid ...");
 	cs_allow_invalid(proc_self(), false);
+	dbg_log("cs_allow_invalid done");
 
 	if (__builtin_available(iOS 19.0, *)) {
-		// On iOS 26+, hooks have to be applied through hookd
+		dbg_log("iOS 26+ path: init hookd provider ...");
 		hookd_provider_init();
 		litehook_hook_memory = litehook_hook_memory_hookd;
 		litehook_hook_function(mach_vm_protect, mach_vm_protect_fixed);
 		init_hookd_external_support();
+		dbg_log("hookd provider init done");
 	}
 
+	dbg_log("initXPCHooks ...");
 	initXPCHooks();
+	dbg_log("initDaemonHooks ...");
 	initDaemonHooks();
+	dbg_log("initSpawnHooks ...");
 	initSpawnHooks();
+	dbg_log("initIPCHooks ...");
 	initIPCHooks();
+	dbg_log("initJetsamHook ...");
 	initJetsamHook();
 
 	sysctlbyname_orig = sysctlbyname;
 	litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, (void *)sysctlbyname, (void *)sysctlbyname_hook, NULL);
 
 	if (getenv("DOPAMINE_IS_HIDDEN") != 0) {
-		// If the jailbreak is currently hidden, fakelib had to be mounted again before the userspace reboot
-		// Now that the userspace reboot is over, we can unmount it again
-
-		// Just like when we mount it inside the posix_spawn hook, the jbserver is not up at this point in time
-		// So we need to host our own here again, just so that jbctl can talk to it
 		mach_port_t serverPort = jbserver_local_start();
 		jbctl_earlyboot(serverPort, "internal", "fakelib", "unmount", NULL);
 		jbserver_local_stop();
-
-		// Also disable the systemwide domain again
 		systemwide_domain_set_enabled(false);
-
-		// No need to keep this around
 		unsetenv("DOPAMINE_IS_HIDDEN");
 	}
 
-	// This will ensure launchdhook is always reinjected after userspace reboots
-	// As this launchd will pass environ to the next launchd...
 	setenv("DYLD_INSERT_LIBRARIES", JBROOT_PATH("/basebin/launchdhook.dylib"), 1);
-
-	// Mark Dopamine as having been initialized before
 	setenv("DOPAMINE_INITIALIZED", "1", 1);
-
-	// Set an identifier that uniquely identifies this userspace boot
-	// Part of rootless v2 spec
 	setenv("LAUNCHD_UUID", [NSUUID UUID].UUIDString.UTF8String, 1);
+	dbg_log("=== launchhook constructor DONE ===");
 }

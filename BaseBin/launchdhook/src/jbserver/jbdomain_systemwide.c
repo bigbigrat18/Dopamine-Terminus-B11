@@ -307,6 +307,27 @@ int systemwide_process_checkin(audit_token_t *processToken, char **rootPathOut, 
 		// platformize
 		proc_csflags_set(proc, CS_PLATFORM_BINARY);
 	}
+	// Grant root to jailbreak apps in /Applications/ (e.g. Zebra, Sileo)
+	// Package managers need root to run dpkg/apt and pass their own root checks
+	else if (string_has_prefix(procPath, JBROOT_PATH("/Applications"))) {
+		uint64_t ucred = proc_ucred(proc);
+		if (ucred_content_is_hashed()) {
+			proc_ucred_borrow(pid, proc, proc_ucred(proc_self()), NULL);
+		} else {
+			if (kread32(ucred + koffsetof(ucred, uid)) == 501) {
+				kwrite32(ucred + koffsetof(ucred, uid), 0);
+				kwrite32(ucred + koffsetof(ucred, groups), 0);
+				if (gSystemInfo.kernelStruct.proc_ro.exists) {
+					uint64_t proc_ro = kread_ptr(proc + koffsetof(proc, proc_ro));
+					if (koffsetof(proc_ro, task_tokens)) {
+						uint64_t auditToken = proc_ro + koffsetof(proc_ro, task_tokens) + koffsetof(task_token_ro_data, audit_token);
+						kwrite32(auditToken + 4, 0);
+						kwrite32(auditToken + 8, 0);
+					}
+				}
+			}
+		}
+	}
 
 	xpc_object_t customTrustObj = xpc_copy_entitlement_for_token("jb.pmap_cs.custom_trust", processToken);
 	if (customTrustObj) {

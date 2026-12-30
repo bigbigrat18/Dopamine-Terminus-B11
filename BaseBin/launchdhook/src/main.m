@@ -36,7 +36,8 @@ bool gInEarlyBoot = true;
 static FILE *gDebugLog = NULL;
 void dbg_log(const char *fmt, ...) {
 	if (!gDebugLog) {
-		gDebugLog = fopen(JBROOT_PATH("/basebin/launchhook_debug.log"), "a");
+		// Use /var/jb symlink directly — JBROOT_PATH may not be initialized yet
+		gDebugLog = fopen("/var/jb/basebin/launchhook_debug.log", "a");
 		if (!gDebugLog) gDebugLog = fopen("/tmp/launchhook_debug.log", "a");
 	}
 	if (gDebugLog) {

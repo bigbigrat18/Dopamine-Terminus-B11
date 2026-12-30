@@ -723,25 +723,14 @@ void *boomerang_server(struct boomerang_info *info)
         *showLogs = NO;
         return;
     }
-    *errOut = [self cleanUpPostExploitation];
-
-    [[DOUIManager sharedInstance] sendLog:@"[DBG] all steps complete, about to reboot userspace" debug:NO];
-    printf("Done!\n");
-}
-
-- (void)finalize
-{
-    // On iOS 27 arm64e, DYLD_INSERT_LIBRARIES is stripped from launchd's env
-    // during userspace reboot, so launchhook never loads post-reboot.
-    // Workaround: manually bootstrap daemons and respring instead.
+    // On arm64e iOS 26+, bootstrap daemons NOW while we still have root
     if (host_is_arm64e() && __builtin_available(iOS 19.0, *)) {
-        [[DOUIManager sharedInstance] sendLog:@"[arm64e] Bootstrapping daemons (skip usrreboot)..." debug:NO];
+        [[DOUIManager sharedInstance] sendLog:@"[arm64e] Bootstrapping daemons (uid=%d)..." debug:NO, getuid()];
 
         NSString *daemonsDir = JBROOT_PATH(@"/basebin/LaunchDaemons");
         NSArray *plists = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:daemonsDir error:nil];
         for (NSString *plist in plists) {
             NSString *fullPath = [daemonsDir stringByAppendingPathComponent:plist];
-            // Remove Disabled key from plist so bootstrap doesn't skip it
             NSMutableDictionary *plistDict = [[NSDictionary dictionaryWithContentsOfFile:fullPath] mutableCopy];
             if (plistDict[@"Disabled"]) {
                 [plistDict removeObjectForKey:@"Disabled"];
@@ -759,7 +748,17 @@ void *boomerang_server(struct boomerang_info *info)
             int r = exec_cmd_trusted(JBROOT_PATH("/usr/bin/launchctl"), "bootstrap", "system", fullPath.UTF8String, NULL);
             [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[arm64e] bootstrap %@: %d", plist, r] debug:NO];
         }
+    }
 
+    *errOut = [self cleanUpPostExploitation];
+
+    [[DOUIManager sharedInstance] sendLog:@"[DBG] all steps complete" debug:NO];
+    printf("Done!\n");
+}
+
+- (void)finalize
+{
+    if (host_is_arm64e() && __builtin_available(iOS 19.0, *)) {
         [[DOUIManager sharedInstance] sendLog:@"[arm64e] Respringing..." debug:NO];
         exec_cmd_trusted(JBROOT_PATH("/usr/bin/killall"), "-9", "backboardd", NULL);
     } else {

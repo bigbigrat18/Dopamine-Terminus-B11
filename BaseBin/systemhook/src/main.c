@@ -349,11 +349,26 @@ int parse_dyldhook_jbinfo(char **jbRootPathOut, char **bootUUIDOut, char **sandb
 }
 
 static void shlog(const char *fmt, ...) {
-	FILE *f = fopen("/var/jb/basebin/systemhook_load.log", "a");
-	if (!f) f = fopen("/var/mobile/systemhook_load.log", "a");
-	if (f) {
-		va_list ap; va_start(ap, fmt); vfprintf(f, fmt, ap); va_end(ap);
-		fprintf(f, "\n"); fclose(f);
+	va_list ap;
+	char buf[512];
+	va_start(ap, fmt);
+	vsnprintf(buf, sizeof(buf), fmt, ap);
+	va_end(ap);
+
+	// Try multiple paths — sandboxed apps can't write to /var/jb/
+	const char *paths[] = {
+		"/var/jb/basebin/systemhook_load.log",
+		"/tmp/systemhook_load.log",
+		"/var/mobile/systemhook_load.log",
+		NULL
+	};
+	for (int i = 0; paths[i]; i++) {
+		FILE *f = fopen(paths[i], "a");
+		if (f) {
+			fprintf(f, "%s\n", buf);
+			fclose(f);
+			return;
+		}
 	}
 }
 

@@ -194,12 +194,94 @@ int __posix_spawn_hook(pid_t *restrict pid, const char *restrict path,
 
 extern void dbg_log(const char *fmt, ...);
 
+// High-level posix_spawn hook via GOT rebinding — catches launchd's actual calls
+static int (*orig_posix_spawn)(pid_t *restrict, const char *restrict,
+	const posix_spawn_file_actions_t *, const posix_spawnattr_t *,
+	char *const[restrict], char *const[restrict]) = NULL;
+
+static int posix_spawn_hook_high(pid_t *restrict pid, const char *restrict path,
+	const posix_spawn_file_actions_t *file_actions, const posix_spawnattr_t *attrp,
+	char *const argv[restrict], char *const envp[restrict])
+{
+	if (!path) return orig_posix_spawn(pid, path, file_actions, attrp, argv, envp);
+
+#if LOG_PROCESS_LAUNCHES
+	{
+		FILE *f = fopen("/var/mobile/launch_log.txt", "a");
+		if (f) { fprintf(f, "[ps_high] %s\n", path); fclose(f); }
+	}
+#endif
+
+	if (gInEarlyBoot) {
+		if (!strcmp(path, "/usr/libexec/xpcproxy")) {
+			early_boot_done();
+		} else {
+			crashreporter_pause();
+			int r = orig_posix_spawn(pid, path, file_actions, attrp, argv, envp);
+			crashreporter_resume();
+			return r;
+		}
+	}
+
+	// Check SafeMode — don't inject into safe mode processes
+	if (envp) {
+		for (int i = 0; envp[i]; i++) {
+			if (!strncmp(envp[i], "_SafeMode=1", 11)) {
+				return orig_posix_spawn(pid, path, file_actions, attrp, argv, envp);
+			}
+		}
+	}
+
+	// Check if DYLD_INSERT_LIBRARIES already has systemhook
+	bool hasInsert = false;
+	if (envp) {
+		for (int i = 0; envp[i]; i++) {
+			if (!strncmp(envp[i], "DYLD_INSERT_LIBRARIES=", 22) &&
+			    strstr(envp[i], "/systemhook.dylib")) {
+				hasInsert = true;
+				break;
+			}
+		}
+	}
+
+	// Trust the binary
+	systemwide_trust_file_by_path(path);
+
+	if (!hasInsert && access("/usr/lib/systemhook.dylib", F_OK) == 0) {
+		int envc = 0;
+		if (envp) while (envp[envc]) envc++;
+
+		char **new_envp = alloca((envc + 2) * sizeof(char *));
+		new_envp[0] = "DYLD_INSERT_LIBRARIES=/usr/lib/systemhook.dylib";
+		for (int i = 0; i < envc; i++) new_envp[i + 1] = (char *)envp[i];
+		new_envp[envc + 1] = NULL;
+
+		crashreporter_pause();
+		int r = orig_posix_spawn(pid, path, file_actions, attrp, argv, (char *const *)new_envp);
+		crashreporter_resume();
+
+		if (r == 0 && pid) {
+			platform_set_process_debugged(*pid, true);
+		}
+		return r;
+	}
+
+	crashreporter_pause();
+	int r = orig_posix_spawn(pid, path, file_actions, attrp, argv, envp);
+	crashreporter_resume();
+	return r;
+}
+
 void initSpawnHooks(void)
 {
+	// Try the original __posix_spawn code-patch approach (may work on non-SPTM)
 	dbg_log("initSpawnHooks: hooking __posix_spawn %p -> %p", __posix_spawn, __posix_spawn_hook);
 	kern_return_t kr = litehook_hook_function(__posix_spawn, __posix_spawn_hook);
-	dbg_log("initSpawnHooks: litehook_hook_function returned %d (hookd path)", kr);
-	// Also apply GOT rebinding to catch callers that go through the GOT
-	litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, __posix_spawn, __posix_spawn_hook, NULL);
-	dbg_log("initSpawnHooks: GOT rebind also applied");
+	dbg_log("initSpawnHooks: litehook_hook_function returned %d", kr);
+
+	// ALSO hook posix_spawn via GOT rebinding — this is the RELIABLE path
+	// launchd calls posix_spawn() through the GOT, so this always works
+	orig_posix_spawn = posix_spawn;
+	litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, posix_spawn, posix_spawn_hook_high, NULL);
+	dbg_log("initSpawnHooks: posix_spawn GOT rebind applied (orig=%p)", orig_posix_spawn);
 }

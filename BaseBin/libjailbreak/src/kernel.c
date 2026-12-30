@@ -329,11 +329,16 @@ int cs_allow_invalid(uint64_t proc, bool emulateFully)
 						proc_csflags_set(proc, CS_DEBUGGED);
 
 						task_set_memory_ownership_transfer(task, true);
-						vm_map_flags flags = { 0 };
-						kreadbuf(vm_map + koffsetof(vm_map, flags), &flags, sizeof(flags));
-						flags.switch_protect = false;
-						flags.cs_debugged = true;
-						kwritebuf(vm_map + koffsetof(vm_map, flags), &flags, sizeof(flags));
+						// On arm64e, pmap_cs_allow_invalid handles the pmap-level code signing bypass
+						// The vm_map flags write can corrupt memory if the flags offset is wrong
+						// (the vm_map struct was significantly restructured in iOS 27)
+						if (!host_is_arm64e()) {
+							vm_map_flags flags = { 0 };
+							kreadbuf(vm_map + koffsetof(vm_map, flags), &flags, sizeof(flags));
+							flags.switch_protect = false;
+							flags.cs_debugged = true;
+							kwritebuf(vm_map + koffsetof(vm_map, flags), &flags, sizeof(flags));
+						}
 					}
 					// For pmap_cs (arm64e) devices, this is enough to get unsigned code to run
 					pmap_cs_allow_invalid(pmap);

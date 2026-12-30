@@ -119,8 +119,6 @@ int ptrace_hook(int request, pid_t pid, caddr_t addr, int data)
 	return r;
 }
 
-#ifndef __arm64e__
-
 // The NECP subsystem is the only thing in the kernel that ever checks CS_VALID on userspace processes (Only on iOS >=16)
 // In order to not break system functionality, we need to readd CS_VALID before any of these are invoked
 
@@ -156,8 +154,6 @@ int necp_session_action_hook(int necp_fd, uint32_t action, uint8_t *in_buffer, s
 
 // For the userland, there are multiple processes that will check CS_VALID for one reason or another
 // As we inject system wide (or at least almost system wide), we can just patch the source of the info though - csops itself
-// Additionally we also remove CS_DEBUGGED while we're at it, as on arm64e this also is not set and everything is fine
-// That way we have unified behaviour between both arm64 and arm64e
 
 int csops_hook(pid_t pid, unsigned int ops, void *useraddr, size_t usersize)
 {
@@ -192,8 +188,6 @@ int csops_audittoken_hook(pid_t pid, unsigned int ops, void *useraddr, size_t us
 	}
 	return rv;
 }
-
-#endif
 
 bool should_enable_tweaks(void)
 {
@@ -482,6 +476,18 @@ __attribute__((constructor)) static void initializer(void)
 			litehook_hook_function(necp_session_open, necp_session_open_hook);
 			litehook_hook_function(necp_session_action, necp_session_action_hook);
 		}
+#else
+		// On arm64e iOS 27+, hookd modifications may also invalidate CS_VALID
+		// Apply the same hooks as arm64 to maintain CS_VALID and prevent crashes
+		if (__builtin_available(iOS 27.0, *)) {
+			litehook_hook_function(csops, csops_hook);
+			litehook_hook_function(csops_audittoken, csops_audittoken_hook);
+			litehook_hook_function(necp_match_policy, necp_match_policy_hook);
+			litehook_hook_function(necp_open, necp_open_hook);
+			litehook_hook_function(necp_client_action, necp_client_action_hook);
+			litehook_hook_function(necp_session_open, necp_session_open_hook);
+			litehook_hook_function(necp_session_action, necp_session_action_hook);
+		}
 #endif
 		// Load tweaks if desired
 		// We can hardcode /var/jb here since if it doesn't exist, loading TweakLoader.dylib is not going to work anyways
@@ -498,6 +504,10 @@ __attribute__((constructor)) static void initializer(void)
 #ifndef __arm64e__
 		// Feeable attempt at adding back CS_VALID
 		jbclient_cs_revalidate();
+#else
+		if (__builtin_available(iOS 27.0, *)) {
+			jbclient_cs_revalidate();
+		}
 #endif
 	}
 }

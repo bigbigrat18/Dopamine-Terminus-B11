@@ -349,9 +349,38 @@ typedef NS_ENUM(NSInteger, JBErrorCode) {
         int r = trustcache_file_upload_with_uuid(basebinTcFile, BASEBIN_TRUSTCACHE_UUID);
         free(basebinTcFile);
         if (r != 0) return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedBasebinTrustcache userInfo:@{NSLocalizedDescriptionKey : [NSString stringWithFormat:@"Failed to upload BaseBin trustcache: %d", r]}];
-        return nil;
+    } else {
+        return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedBasebinTrustcache userInfo:@{NSLocalizedDescriptionKey : @"Failed to load BaseBin trustcache"}];
     }
-    return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedBasebinTrustcache userInfo:@{NSLocalizedDescriptionKey : @"Failed to load BaseBin trustcache"}];
+
+    // Belt-and-suspenders: scan the basebin directory for ALL Mach-O files
+    // and add their CDHashes to a separate trustcache. This catches any dylibs
+    // (like libchoma.dylib) whose CDHashes may be missing from basebin.tc
+    // due to fat binary handling or trustcache tool bugs.
+    // jbctl is spawned BEFORE the fakelib bind mount (which provides the LV
+    // bypass hook), so it relies entirely on static trustcache entries.
+    cdhash_t *cdhashes = NULL;
+    uint32_t cdhashCount = 0;
+    directory_collect_untrusted_cdhashes_by_path(JBROOT_PATH("/basebin"), false, &cdhashes, &cdhashCount);
+    if (cdhashes && cdhashCount > 0) {
+        printf("[TC-FIX] Found %u untrusted CDHashes in basebin directory, adding to trustcache\n", cdhashCount);
+        trustcache_file_v1 *extraTcFile = NULL;
+        if (trustcache_file_build_from_cdhashes(cdhashes, cdhashCount, &extraTcFile) == 0) {
+            uuid_t extraUUID = {'B','B','E','X','T','R','A','\0','\0','\0','\0','\0','\0','\0','\0','\0'};
+            int r2 = trustcache_file_upload_with_uuid(extraTcFile, extraUUID);
+            if (r2 != 0) {
+                printf("[TC-FIX] Warning: failed to upload extra basebin trustcache: %d\n", r2);
+            } else {
+                printf("[TC-FIX] Successfully uploaded extra trustcache with %u entries\n", cdhashCount);
+            }
+            free(extraTcFile);
+        }
+        free(cdhashes);
+    } else {
+        printf("[TC-FIX] All basebin binaries already trusted (0 untrusted CDHashes)\n");
+    }
+
+    return nil;
 }
 
 struct boomerang_info {

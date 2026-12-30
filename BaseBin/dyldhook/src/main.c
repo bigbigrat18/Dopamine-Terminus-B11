@@ -220,12 +220,23 @@ void dyldhook_init(uintptr_t kernelParams)
 	}
 
 	// If DYLD_INSERT_LIBRARIES is not set or does not contain systemhook, bail out
+	// On arm64e iOS 27+, the spawn hook may fail to patch __posix_spawn (SPTM/hookd issues).
+	// As a fallback, inject systemhook.dylib from here if fakelib is mounted.
 	const char *insertLibrariesVar = _simple_getenv(envp, "DYLD_INSERT_LIBRARIES");
 	if (!insertLibrariesVar) {
-		if (gDyldHookLog) {
-			_simple_dprintf(2, "Not checking in, DYLD_INSERT_LIBRARIES was not found\n");
+		if (access("/usr/lib/systemhook.dylib", 0) == 0) {
+			static char syshookEnv[] = "DYLD_INSERT_LIBRARIES=/usr/lib/systemhook.dylib";
+			int i = 0;
+			while (envp[i] != NULL) i++;
+			envp[i] = syshookEnv;
+			envp[i+1] = NULL;
+			insertLibrariesVar = "/usr/lib/systemhook.dylib";
+		} else {
+			if (gDyldHookLog) {
+				_simple_dprintf(2, "Not checking in, DYLD_INSERT_LIBRARIES was not found\n");
+			}
+			return;
 		}
-		return;		
 	}
 	if (!strstr(insertLibrariesVar, "/systemhook.dylib")) {
 		if (gDyldHookLog) {

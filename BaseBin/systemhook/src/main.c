@@ -359,7 +359,11 @@ static void shlog(const char *fmt, ...) {
 
 __attribute__((constructor)) static void initializer(void)
 {
-	shlog("[sh] pid=%d loading systemhook", getpid());
+	{
+		char _p[PATH_MAX]; uint32_t _ps = PATH_MAX;
+		_NSGetExecutablePath(_p, &_ps);
+		shlog("[sh] pid=%d path=%s loading systemhook", getpid(), _p);
+	}
 
 	int jbinfoResult = parse_dyldhook_jbinfo(&JB_RootPath, &JB_BootUUID, &JB_SandboxExtensions, &gFullyDebugged);
 	shlog("[sh] pid=%d parse_dyldhook_jbinfo=%d fullyDebugged=%d", getpid(), jbinfoResult, gFullyDebugged);

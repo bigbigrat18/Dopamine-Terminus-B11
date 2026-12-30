@@ -219,6 +219,16 @@
                 [diag appendString:@"--- end ---\n"];
             }
 
+            // Copy systemhook_load.log to app Documents for AFC pull
+            NSString *shLog = [NSString stringWithContentsOfFile:@"/var/jb/basebin/systemhook_load.log" encoding:NSUTF8StringEncoding error:nil];
+            if (shLog) {
+                [shLog writeToFile:[docDir stringByAppendingPathComponent:@"systemhook_load.log"]
+                        atomically:YES encoding:NSUTF8StringEncoding error:nil];
+                [diag appendFormat:@"systemhook_load.log: %lu bytes (copied to Documents)\n", (unsigned long)[shLog length]];
+            } else {
+                [diag appendString:@"systemhook_load.log: NOT FOUND\n"];
+            }
+
             [diag appendString:@"=== END DIAGNOSTICS ===\n"];
 
             [diag writeToFile:[docDir stringByAppendingPathComponent:@"post_jb_diag.log"]

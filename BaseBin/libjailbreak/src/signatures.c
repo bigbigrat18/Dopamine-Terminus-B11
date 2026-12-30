@@ -409,7 +409,7 @@ static int cs_fix_slice(int fd, off_t sliceOffset, uint64_t sliceSize)
 			free(loadCommands);
 			return CS_FIX_SLICE_ERROR;
 		}
-		if (cmd == 0x19 && cmdsize >= 16) { // LC_CODE_SIGNATURE
+		if (cmd == 0x1d && cmdsize >= 16) { // LC_CODE_SIGNATURE
 			codeSigDataOff = cs_rd_le32(loadCommands + commandOffset + 8);
 			codeSigDataSize = cs_rd_le32(loadCommands + commandOffset + 12);
 		}

@@ -8,7 +8,16 @@
 
 static bool root_domain_allowed(audit_token_t clientToken)
 {
-	return (audit_token_to_euid(clientToken) == 0);
+	if (audit_token_to_euid(clientToken) == 0) return true;
+
+	// A process running on a borrowed credential has uid 0 in the kernel
+	// while its audit token still carries the credential from launch time.
+	uint64_t proc = proc_find(audit_token_to_pid(clientToken));
+	if (!proc) return false;
+	uint64_t ucred = proc_ucred(proc);
+	bool allowed = ucred && kread32(ucred + koffsetof(ucred, uid)) == 0;
+	proc_rele(proc);
+	return allowed;
 }
 
 static int root_get_physrw(audit_token_t *clientToken, bool singlePTE, uint64_t *singlePTEAsidPtr)

@@ -611,8 +611,8 @@ static void restart_network_policy_daemons(void)
     
     
     BOOL bootstrapLayoutValid = [[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/usr/bin/dpkg")] &&
-        [[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/prep_bootstrap.sh")] &&
-        ![[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/.jbroot")];
+        ![[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/.jbroot")] &&
+        ![[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/var/jb")];
     BOOL needsBootstrap = ![[NSFileManager defaultManager] fileExistsAtPath:installedPath] || !bootstrapLayoutValid;
     if (needsBootstrap) {
         // First, wipe any existing content that's not basebin

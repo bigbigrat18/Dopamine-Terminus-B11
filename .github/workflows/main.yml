@@ -27,11 +27,12 @@ jobs:
   build:
     strategy:
       matrix:
-        os: [macos-latest, macos-13]
+        os: [macos-latest, macos-13, self-hosted]
       fail-fast: false
     runs-on: ${{ matrix.os }}
     steps:
       - name: Xcode Setup
+        if: matrix.os != 'self-hosted'
         uses: maxim-lobanov/setup-xcode@v1
         with:
           xcode-version: latest-stable
@@ -42,9 +43,21 @@ jobs:
             submodules: recursive
 
       - name: Install Procursus
+        if: matrix.os != 'self-hosted'
         uses: dhinakg/procursus-action@main
         with:
           packages: ldid findutils sed coreutils make
+
+      - name: Install Procursus (self-hosted)
+        if: matrix.os == 'self-hosted'
+        run: |
+          if [ ! -d /opt/procursus ]; then
+            sudo mkdir -p /opt/procursus/bin
+          fi
+          if ! command -v ldid &>/dev/null; then
+            brew install ldid
+            sudo ln -sf $(which ldid) /opt/procursus/bin/ldid
+          fi
 
       - name: Install better GNU Make
         run: |

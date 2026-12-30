@@ -731,8 +731,36 @@ void *boomerang_server(struct boomerang_info *info)
 
 - (void)finalize
 {
-    [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Rebooting Userspace") debug:NO];
-    [[DOEnvironmentManager sharedManager] rebootUserspace];
+    // On iOS 27 arm64e, DYLD_INSERT_LIBRARIES is stripped from launchd's env
+    // during userspace reboot, so launchhook never loads post-reboot.
+    // Workaround: manually bootstrap daemons and respring instead.
+    if (host_is_arm64e() && __builtin_available(iOS 27.0, *)) {
+        [[DOUIManager sharedInstance] sendLog:@"Bootstrapping daemons..." debug:NO];
+
+        NSString *daemonsDir = JBROOT_PATH(@"/basebin/LaunchDaemons");
+        NSArray *plists = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:daemonsDir error:nil];
+        for (NSString *plist in plists) {
+            NSString *fullPath = [daemonsDir stringByAppendingPathComponent:plist];
+            NSDictionary *plistDict = [NSDictionary dictionaryWithContentsOfFile:fullPath];
+            // Skip disabled daemons
+            if ([plistDict[@"Disabled"] boolValue]) continue;
+            exec_cmd_trusted("/bin/launchctl", "bootstrap", "system", fullPath.UTF8String, NULL);
+        }
+
+        // Also bootstrap Library/LaunchDaemons (package manager daemons etc)
+        NSString *libDaemonsDir = JBROOT_PATH(@"/Library/LaunchDaemons");
+        plists = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:libDaemonsDir error:nil];
+        for (NSString *plist in plists) {
+            NSString *fullPath = [libDaemonsDir stringByAppendingPathComponent:plist];
+            exec_cmd_trusted("/bin/launchctl", "bootstrap", "system", fullPath.UTF8String, NULL);
+        }
+
+        [[DOUIManager sharedInstance] sendLog:@"Respringing..." debug:NO];
+        exec_cmd_trusted(JBROOT_PATH("/usr/bin/killall"), "-9", "backboardd", NULL);
+    } else {
+        [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Rebooting Userspace") debug:NO];
+        [[DOEnvironmentManager sharedManager] rebootUserspace];
+    }
 }
 
 - (IOSurfaceRef)allocatePurpleGfxMemWithSize:(size_t)size

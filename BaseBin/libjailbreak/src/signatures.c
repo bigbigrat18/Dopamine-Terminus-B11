@@ -122,6 +122,25 @@ void fat_collect_untrusted_cdhashes(Fat *fat, cdhash_t **cdhashesOut, uint32_t *
 	*cdhashCountOut = cdhashCount;
 }
 
+void fat_collect_all_cdhashes(Fat *fat, cdhash_t **cdhashesOut, uint32_t *cdhashCountOut)
+{
+	__block cdhash_t *cdhashes = NULL;
+	__block uint32_t cdhashCount = 0;
+	fat_enumerate_slices(fat, ^(MachO *macho, bool *stop) {
+		if (macho_is_mappable(macho)) {
+			cdhash_t cdhash;
+			if (macho_parse_code_signature(macho, cdhash)) {
+				cdhashCount++;
+				cdhashes = realloc(cdhashes, cdhashCount * sizeof(cdhash_t));
+				memcpy(cdhashes[cdhashCount-1], cdhash, sizeof(cdhash));
+			}
+		}
+	});
+
+	*cdhashesOut = cdhashes;
+	*cdhashCountOut = cdhashCount;
+}
+
 void file_collect_untrusted_cdhashes(int fd, cdhash_t **cdhashesOut, uint32_t *cdhashCountOut)
 {
 	MemoryStream *s = file_stream_init_from_file_descriptor(fd, 0, FILE_STREAM_SIZE_AUTO, 0);

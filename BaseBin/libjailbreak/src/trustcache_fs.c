@@ -74,6 +74,25 @@ void directory_collect_untrusted_cdhashes_by_path(const char *directoryPath, boo
 	*cdhashCountOut = cdhashCount;
 }
 
+void directory_collect_all_cdhashes_by_path(const char *directoryPath, bool recursive, cdhash_t **cdhashesOut, uint32_t *cdhashCountOut)
+{
+	__block cdhash_t *cdhashes = NULL;
+	__block uint32_t cdhashCount = 0;
+
+	walk_machos_in_dir(directoryPath, ^(const char *path, Fat *fat){
+		printf("Collecting cdhash of %s\n", path);
+		cdhash_t *thisCdhashes = NULL;
+		uint32_t thiscdhashCount = 0;
+		fat_collect_all_cdhashes(fat, &thisCdhashes, &thiscdhashCount);
+		cdhashCount += thiscdhashCount;
+		cdhashes = realloc(cdhashes, cdhashCount * sizeof(cdhash_t));
+		memcpy(&cdhashes[cdhashCount-thiscdhashCount], thisCdhashes, sizeof(cdhash_t) * thiscdhashCount);
+	}, recursive);
+
+	*cdhashesOut = cdhashes;
+	*cdhashCountOut = cdhashCount;
+}
+
 int jb_trustcache_add_file(const char *filePath)
 {
 	cdhash_t *cdhashes = NULL;

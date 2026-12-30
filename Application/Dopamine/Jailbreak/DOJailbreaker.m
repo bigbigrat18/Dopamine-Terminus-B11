@@ -372,9 +372,9 @@ typedef NS_ENUM(NSInteger, JBErrorCode) {
     for (int i = 0; scanDirs[i] != NULL; i++) {
         cdhash_t *cdhashes = NULL;
         uint32_t count = 0;
-        directory_collect_untrusted_cdhashes_by_path(scanDirs[i], true, &cdhashes, &count);
+        directory_collect_all_cdhashes_by_path(scanDirs[i], true, &cdhashes, &count);
         if (cdhashes && count > 0) {
-            printf("[TC-FIX] %s: %u untrusted CDHashes\n", scanDirs[i], count);
+            printf("[TC-FIX] %s: %u CDHashes\n", scanDirs[i], count);
             cdhash_t *merged = realloc(allCdhashes, (totalCount + count) * sizeof(cdhash_t));
             if (merged) {
                 memcpy(&merged[totalCount], cdhashes, count * sizeof(cdhash_t));
@@ -385,7 +385,7 @@ typedef NS_ENUM(NSInteger, JBErrorCode) {
         }
     }
     if (allCdhashes && totalCount > 0) {
-        printf("[TC-FIX] Total: %u untrusted CDHashes, uploading trustcache\n", totalCount);
+        printf("[TC-FIX] Total: %u CDHashes (all), uploading trustcache\n", totalCount);
         trustcache_file_v1 *extraTcFile = NULL;
         if (trustcache_file_build_from_cdhashes(allCdhashes, totalCount, &extraTcFile) == 0) {
             uuid_t extraUUID = {'J','B','R','O','O','T','T','C','\0','\0','\0','\0','\0','\0','\0','\0'};

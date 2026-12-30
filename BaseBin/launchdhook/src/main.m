@@ -122,24 +122,8 @@ __attribute__((constructor)) static void initializer(void)
 	}
 
 	bool firstLoad = false;
-	bool isReboot = (getenv("DOPAMINE_INITIALIZED") != 0);
-
-	// On iOS 27+, the dyldhook may have replaced DOPAMINE_INITIALIZED with
-	// DYLD_INSERT_LIBRARIES to get us loaded. Detect reboot via boomerang port.
-	if (!isReboot) {
-		mach_port_t *checkPorts;
-		mach_msg_type_number_t checkPortsCount = 0;
-		if (mach_ports_lookup(mach_task_self(), &checkPorts, &checkPortsCount) == 0 && checkPortsCount >= 3) {
-			if (checkPorts[2] != MACH_PORT_NULL) {
-				dbg_log("DOPAMINE_INITIALIZED missing but boomerang port found — reboot via dyldhook env injection");
-				isReboot = true;
-			}
-			vm_deallocate(mach_task_self(), (vm_address_t)checkPorts, checkPortsCount * sizeof(mach_port_t));
-		}
-	}
-
-	if (isReboot) {
-		dbg_log("userspace reboot path");
+	if (getenv("DOPAMINE_INITIALIZED") != 0) {
+		dbg_log("DOPAMINE_INITIALIZED set — userspace reboot path");
 		if (!access("/var/mobile/Library/Preferences/com.apple.NanoRegistry.NRRootCommander.volatile.plist", W_OK)) {
 			remove("/var/mobile/Library/Preferences/com.apple.NanoRegistry.NRRootCommander.volatile.plist");
 		}

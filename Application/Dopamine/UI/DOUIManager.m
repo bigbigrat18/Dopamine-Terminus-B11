@@ -11,6 +11,8 @@
 #import "DOTheme.h"
 #import "NSString+Version.h"
 #import <pthread.h>
+#include <stdio.h>
+#include <string.h>
 
 @implementation DOUIManager
 
@@ -210,19 +212,38 @@
     if (!log)
         return;
 
-    // Write log to file BEFORE any early returns so we capture everything
+    // Use C file I/O — NSFileHandle breaks after elevatePrivileges changes uid/sandbox
     static dispatch_once_t onceToken;
-    static NSString *logPath;
+    static char primaryLogPath[1024];
+    static char fallbackLogPath[] = "/var/tmp/dopamine_debug.log";
     dispatch_once(&onceToken, ^{
-        logPath = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"jailbreak.log"];
-        [@"" writeToFile:logPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        NSString *docDir = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+        NSString *path = [docDir stringByAppendingPathComponent:@"jailbreak.log"];
+        strlcpy(primaryLogPath, path.UTF8String, sizeof(primaryLogPath));
+        // Truncate both log files at start
+        FILE *f = fopen(primaryLogPath, "w");
+        if (f) fclose(f);
+        f = fopen(fallbackLogPath, "w");
+        if (f) fclose(f);
     });
-    NSString *line = [NSString stringWithFormat:@"%@\n", log];
-    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:logPath];
-    [fh seekToEndOfFile];
-    [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
-    [fh synchronizeFile];
-    [fh closeFile];
+
+    const char *msg = [[NSString stringWithFormat:@"%@\n", log] UTF8String];
+
+    // Write to primary log (sandbox container — retrievable via AFC)
+    FILE *f = fopen(primaryLogPath, "a");
+    if (f) {
+        fputs(msg, f);
+        fflush(f);
+        fclose(f);
+    }
+
+    // Always also write to fallback (readable after unsandbox, survives sandbox breakage)
+    FILE *f2 = fopen(fallbackLogPath, "a");
+    if (f2) {
+        fputs(msg, f2);
+        fflush(f2);
+        fclose(f2);
+    }
 
     if (!self.logView)
         return;

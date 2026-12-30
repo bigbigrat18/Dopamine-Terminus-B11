@@ -611,14 +611,17 @@ void *boomerang_server(struct boomerang_info *info)
     [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Elevating Privileges") debug:NO];
     *errOut = [self elevatePrivileges];
 
-    if (*errOut) return;
+    if (*errOut) { [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] elevatePrivileges FAILED: %@", *errOut] debug:NO]; return; }
+    [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] elevatePrivileges OK — uid=%d gid=%d", getuid(), getgid()] debug:NO];
     *errOut = [self showNonDefaultSystemApps];
     if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] showNonDefaultSystemApps FAILED: %@", *errOut] debug:NO];
         [self cleanUpPostExploitation];
         return;
     }
     *errOut = [self ensureDevModeEnabled];
     if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] ensureDevModeEnabled FAILED: %@", *errOut] debug:NO];
         [self cleanUpPostExploitation];
         return;
     }
@@ -626,12 +629,15 @@ void *boomerang_server(struct boomerang_info *info)
     // Now that we are unsandboxed, populate the jailbreak root path
     *errOut = [[DOEnvironmentManager sharedManager] ensureJailbreakRootExists];
     if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] ensureJailbreakRootExists FAILED: %@", *errOut] debug:NO];
         [self cleanUpPostExploitation];
         return;
     }
-    
+    [[DOUIManager sharedInstance] sendLog:@"[DBG] jailbreak root exists" debug:NO];
+
     *errOut = [[DOEnvironmentManager sharedManager] prepareBootstrap];
-    if (*errOut) return;
+    if (*errOut) { [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] prepareBootstrap FAILED: %@", *errOut] debug:NO]; return; }
+    [[DOUIManager sharedInstance] sendLog:@"[DBG] prepareBootstrap OK" debug:NO];
     setenv("PATH", "/sbin:/bin:/usr/sbin:/usr/bin:/var/jb/sbin:/var/jb/bin:/var/jb/usr/sbin:/var/jb/usr/bin", 1);
     setenv("TERM", "xterm-256color", 1);
 
@@ -649,9 +655,11 @@ void *boomerang_server(struct boomerang_info *info)
     [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Loading BaseBin TrustCache") debug:NO];
     *errOut = [self loadBasebinTrustcache];
     if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] loadBasebinTrustcache FAILED: %@", *errOut] debug:NO];
         [self cleanUpPostExploitation];
         return;
     }
+    [[DOUIManager sharedInstance] sendLog:@"[DBG] trustcache loaded OK" debug:NO];
 
     if (removeJailbreakEnabled) {
         *errOut = [self removeJailbreak];
@@ -663,41 +671,51 @@ void *boomerang_server(struct boomerang_info *info)
     [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Initializing Environment") debug:NO];
     *errOut = [self injectLaunchdHook];
     if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] injectLaunchdHook FAILED: %@", *errOut] debug:NO];
         [self cleanUpPostExploitation];
         return;
     }
-    
-    // After the launchd hook is initialized, we need to make the app believe the device is jailbroken
+    [[DOUIManager sharedInstance] sendLog:@"[DBG] launchd hook injected OK" debug:NO];
+
     [[DOEnvironmentManager sharedManager] setJailbroken:YES withVersion:[NSString stringWithContentsOfFile:JBROOT_PATH(@"/basebin/.version") encoding:NSUTF8StringEncoding error:nil]];
-    
-    // Now that we can, protect important system files by bind mounting on top of them
-    // This will be always be done during the userspace reboot
-    // We also do it now though in case there is a failure between the now step and the userspace reboot
+
     [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Initializing Protection") debug:NO];
     *errOut = [self applyProtection];
     if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] applyProtection FAILED: %@", *errOut] debug:NO];
         [self cleanUpPostExploitation];
         return;
     }
-    
+
     [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Applying Bind Mount") debug:NO];
     *errOut = [self createFakeLib];
     if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] createFakeLib FAILED: %@", *errOut] debug:NO];
         [self cleanUpPostExploitation];
         return;
     }
-    
-    // Unsandbox iconservicesagent so that app icons can work
+
     exec_cmd_trusted(JBROOT_PATH("/usr/bin/killall"), "-9", "iconservicesagent", NULL);
-    
+
     *errOut = [self finalizeBootstrapIfNeeded];
     if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] finalizeBootstrap FAILED: %@", *errOut] debug:NO];
         [self cleanUpPostExploitation];
         return;
     }
-    
+
     [[DOEnvironmentManager sharedManager] setIDownloadEnabled:idownloadEnabled needsUnsandbox:NO];
-    
+    [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] idownload enabled=%d", idownloadEnabled] debug:NO];
+
+    // Check if key daemon files exist
+    [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] basebin LaunchDaemons: %@",
+        [[NSFileManager defaultManager] contentsOfDirectoryAtPath:JBROOT_PATH(@"/basebin/LaunchDaemons") error:nil]] debug:NO];
+    [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] /var/jb/Library/LaunchDaemons: %@",
+        [[NSFileManager defaultManager] contentsOfDirectoryAtPath:JBROOT_PATH(@"/Library/LaunchDaemons") error:nil]] debug:NO];
+    [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] launchhook exists: %d, hookd exists: %d",
+        [[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/basebin/launchdhook.dylib")],
+        [[NSFileManager defaultManager] fileExistsAtPath:JBROOT_PATH(@"/basebin/hookd")]] debug:NO];
+
     [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Checking For Duplicate Apps") debug:NO];
     *errOut = [self ensureNoDuplicateApps];
     if (*errOut) {
@@ -707,14 +725,7 @@ void *boomerang_server(struct boomerang_info *info)
     }
     *errOut = [self cleanUpPostExploitation];
 
-
-    //printf("Starting launch daemons...\n");
-    //exec_cmd_trusted(JBROOT_PATH("/usr/bin/uicache"), "-a", NULL);
-    //exec_cmd_trusted(JBROOT_PATH("/usr/bin/launchctl"), "bootstrap", "system", JBROOT_PATH("/Library/LaunchDaemons"), NULL);
-    //exec_cmd_trusted(JBROOT_PATH("/usr/bin/launchctl"), "bootstrap", "system", JBROOT_PATH("/basebin/LaunchDaemons"), NULL);
-    // Note: This causes the app to freeze in some instances due to launchd only having physrw_pte, we might want to only do it when neccessary
-    // It's only neccessary when we don't immediately userspace reboot
-    
+    [[DOUIManager sharedInstance] sendLog:@"[DBG] all steps complete, about to reboot userspace" debug:NO];
     printf("Done!\n");
 }
 

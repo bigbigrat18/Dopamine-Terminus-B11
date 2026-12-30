@@ -33,16 +33,90 @@
     [super viewDidLoad];
     [self setupStack];
 
-    // Copy launchhook debug log to sandbox Documents so it can be retrieved via AFC
+    // Post-jailbreak diagnostics — dump to sandbox so retrievable via AFC
     if ([[DOEnvironmentManager sharedManager] isJailbroken]) {
         dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-            NSString *src = @"/var/tmp/launchhook_debug.log";
             NSString *docDir = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
-            NSString *dst = [docDir stringByAppendingPathComponent:@"launchhook_debug.log"];
-            NSData *data = [NSData dataWithContentsOfFile:src];
-            if (data) {
-                [data writeToFile:dst atomically:YES];
+            NSMutableString *diag = [NSMutableString string];
+
+            [diag appendString:@"=== POST-JB DIAGNOSTICS ===\n"];
+            [diag appendFormat:@"uid=%d gid=%d pid=%d\n", getuid(), getgid(), getpid()];
+            [diag appendFormat:@"isJailbroken=%d\n", [[DOEnvironmentManager sharedManager] isJailbroken]];
+
+            // Check if launchhook debug log exists
+            NSString *hookLog = @"/var/tmp/launchhook_debug.log";
+            BOOL hookLogExists = [[NSFileManager defaultManager] fileExistsAtPath:hookLog];
+            [diag appendFormat:@"launchhook_debug.log exists: %d\n", hookLogExists];
+            if (hookLogExists) {
+                NSString *content = [NSString stringWithContentsOfFile:hookLog encoding:NSUTF8StringEncoding error:nil];
+                [diag appendFormat:@"--- launchhook log ---\n%@\n--- end ---\n", content ?: @"(unreadable)"];
             }
+
+            // Check key files
+            NSArray *checkPaths = @[
+                @"/var/jb/basebin/launchdhook.dylib",
+                @"/var/jb/basebin/hookd",
+                @"/var/jb/basebin/idownloadd",
+                @"/var/jb/basebin/jbctl",
+                @"/var/jb/basebin/boomerang",
+                @"/var/jb/basebin/basebin.tc",
+            ];
+            for (NSString *p in checkPaths) {
+                [diag appendFormat:@"exists %s: %d\n", p.UTF8String, [[NSFileManager defaultManager] fileExistsAtPath:p]];
+            }
+
+            // List basebin LaunchDaemons
+            NSError *err = nil;
+            NSArray *bbLD = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:@"/var/jb/basebin/LaunchDaemons" error:&err];
+            [diag appendFormat:@"basebin/LaunchDaemons: %@ (err=%@)\n", bbLD, err];
+
+            // Read daemon plist contents to check @JBROOT@ replacement
+            for (NSString *plistName in bbLD) {
+                NSString *plistPath = [@"/var/jb/basebin/LaunchDaemons" stringByAppendingPathComponent:plistName];
+                NSString *content = [NSString stringWithContentsOfFile:plistPath encoding:NSUTF8StringEncoding error:nil];
+                [diag appendFormat:@"--- %@ ---\n%@\n", plistName, content ?: @"(unreadable)"];
+            }
+
+            // Check running processes for jb daemons
+            FILE *ps = popen("ps aux 2>&1 | grep -E 'idownload|jbctl|hookd|boomerang' | grep -v grep", "r");
+            if (ps) {
+                char buf[4096];
+                [diag appendString:@"--- running jb processes ---\n"];
+                while (fgets(buf, sizeof(buf), ps)) {
+                    [diag appendFormat:@"%s", buf];
+                }
+                pclose(ps);
+                [diag appendString:@"--- end ---\n"];
+            }
+
+            // Check launchctl for loaded jb daemons
+            FILE *lc = popen("launchctl list 2>&1 | grep -iE 'dopamine|idownload|opa334' || echo '(none found)'", "r");
+            if (lc) {
+                char buf[4096];
+                [diag appendString:@"--- launchctl list (jb) ---\n"];
+                while (fgets(buf, sizeof(buf), lc)) {
+                    [diag appendFormat:@"%s", buf];
+                }
+                pclose(lc);
+                [diag appendString:@"--- end ---\n"];
+            }
+
+            // Check if launchd has DYLD_INSERT_LIBRARIES
+            FILE *env = popen("cat /proc/1/environ 2>&1 | tr '\\0' '\\n' | grep DYLD || echo '(no DYLD env)'", "r");
+            if (env) {
+                char buf[4096];
+                [diag appendString:@"--- launchd environ ---\n"];
+                while (fgets(buf, sizeof(buf), env)) {
+                    [diag appendFormat:@"%s", buf];
+                }
+                pclose(env);
+                [diag appendString:@"--- end ---\n"];
+            }
+
+            [diag appendString:@"=== END DIAGNOSTICS ===\n"];
+
+            [diag writeToFile:[docDir stringByAppendingPathComponent:@"post_jb_diag.log"]
+                   atomically:YES encoding:NSUTF8StringEncoding error:nil];
         });
     }
 }

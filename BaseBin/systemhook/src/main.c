@@ -553,8 +553,29 @@ __attribute__((constructor)) static void initializer(void)
 	// offsets changed and the hook may never fire. Re-consuming here is safe
 	// because the sandbox profile is already applied by this point.
 	if (JB_SandboxExtensions && JB_SandboxExtensions[0] != '\0') {
-		shlog("[sh] pid=%d re-consuming sandbox extensions (constructor fallback)", getpid());
-		consume_tokenized_sandbox_extensions(JB_SandboxExtensions);
-		shlog("[sh] pid=%d sandbox extensions re-consumed OK", getpid());
+		shlog("[sh] pid=%d sandbox_ext len=%zu first200='%.200s'", getpid(),
+			strlen(JB_SandboxExtensions), JB_SandboxExtensions);
+		char *extCopy = strdup(JB_SandboxExtensions);
+		if (extCopy) {
+			char *it = extCopy;
+			char *last = extCopy;
+			int idx = 0;
+			while (*(++it) != '\0') {
+				if (*it == '|') {
+					*it = '\0';
+					int64_t h = sandbox_extension_consume(last);
+					shlog("[sh] pid=%d ext[%d] handle=%lld tok='%.80s'", getpid(), idx, (long long)h, last);
+					last = &it[1];
+					*it = '|';
+					idx++;
+				}
+			}
+			int64_t h = sandbox_extension_consume(last);
+			shlog("[sh] pid=%d ext[%d] handle=%lld tok='%.80s'", getpid(), idx, (long long)h, last);
+			free(extCopy);
+			shlog("[sh] pid=%d consumed %d sandbox extensions", getpid(), idx + 1);
+		}
+	} else {
+		shlog("[sh] pid=%d NO sandbox extensions to consume (ptr=%p)", getpid(), JB_SandboxExtensions);
 	}
 }

@@ -210,6 +210,19 @@
     if (!self.logView || !log)
         return;
 
+    // Write log to file for debugging
+    static dispatch_once_t onceToken;
+    static NSString *logPath;
+    dispatch_once(&onceToken, ^{
+        logPath = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject stringByAppendingPathComponent:@"jailbreak.log"];
+        [@"" writeToFile:logPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+    });
+    NSString *line = [NSString stringWithFormat:@"%@\n", log];
+    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:logPath];
+    [fh seekToEndOfFile];
+    [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+    [fh closeFile];
+
     [_logLock lock];
 
     [self.logRecord addObject:log];

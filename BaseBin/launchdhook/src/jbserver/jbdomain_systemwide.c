@@ -219,11 +219,23 @@ int systemwide_process_checkin(audit_token_t *processToken, char **rootPathOut, 
 
 	bool fullyDebugged = false;
 	if (string_has_prefix(procPath, "/private/var/containers/Bundle/Application") || string_has_prefix(procPath, JBROOT_PATH("/Applications"))) {
-		// This is an app, enable CS_DEBUGGED based on user preference
 		if (jbsetting(markAppsAsDebugged)) {
 			fullyDebugged = true;
 		}
 	}
+#ifdef __arm64e__
+	// On arm64e iOS 26+, hookd modifies code pages in every injected process.
+	// This strips CS_VALID, so CS_DEBUGGED must be set to prevent CS_KILL.
+	// Force fullyDebugged for all non-platform processes that load systemhook.
+	{
+		uint32_t csf = 0;
+		if (csops_audittoken(pid, CS_OPS_STATUS, &csf, sizeof(csf), processToken) == 0) {
+			if (!(csf & CS_PLATFORM_BINARY)) {
+				fullyDebugged = true;
+			}
+		}
+	}
+#endif
 	*fullyDebuggedOut = fullyDebugged;
 
 	// CS_ADHOC needs to be forced in dyld's fcntl hook on SPTM devices

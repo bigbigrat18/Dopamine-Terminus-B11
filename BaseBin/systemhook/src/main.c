@@ -490,7 +490,7 @@ __attribute__((constructor)) static void initializer(void)
 		// System daemons don't have pages modified, so skip hooks to avoid hookd issues.
 		shlog("[sh] pid=%d arm64e hook check: iOS19=%d fullyDebugged=%d", getpid(),
 			__builtin_available(iOS 19.0, *) ? 1 : 0, gFullyDebugged);
-		if (__builtin_available(iOS 19.0, *) && gFullyDebugged) {
+		if (__builtin_available(iOS 19.0, *)) {
 			shlog("[sh] pid=%d applying csops/necp hooks via hookd", getpid());
 			litehook_hook_function(csops, csops_hook);
 			litehook_hook_function(csops_audittoken, csops_audittoken_hook);
@@ -518,7 +518,7 @@ __attribute__((constructor)) static void initializer(void)
 		// Feeable attempt at adding back CS_VALID
 		jbclient_cs_revalidate();
 #else
-		if (__builtin_available(iOS 19.0, *) && gFullyDebugged) {
+		if (__builtin_available(iOS 19.0, *)) {
 			jbclient_cs_revalidate();
 		}
 #endif

@@ -108,15 +108,46 @@ void dyldhook_init(uintptr_t kernelParams)
 {
 	mach_init_4real();
 
-	// If we are in launchd, bail out
-	if (getpid() == 1) {
-		return;
-	}
-
-	// Walk kernelParams to get envp
+	// Walk kernelParams to get envp (needed for both PID 1 and regular processes)
 	uintptr_t argc = *(uintptr_t *)(kernelParams + sizeof(void *));
 	char **argv = (char **)(kernelParams + sizeof(void *) + sizeof(argc));
 	char **envp = (char **)(kernelParams + sizeof(void *) + sizeof(argc) + (sizeof(const char *) * argc) + sizeof(void *));
+
+	if (getpid() == 1) {
+		// On iOS 27+, DYLD_INSERT_LIBRARIES is stripped from launchd's environment
+		// during userspace reboot. We detect this by checking if the boomerang port
+		// exists (indicating a jailbroken reboot) and re-inject the env var so the
+		// patched dyld will load launchhook.dylib into launchd.
+		const char *insertLibs = _simple_getenv(envp, "DYLD_INSERT_LIBRARIES");
+		if (!insertLibs) {
+			mach_port_t *ports;
+			mach_msg_type_number_t portsCount = 0;
+			if (mach_ports_lookup(mach_task_self(), &ports, &portsCount) == 0 && portsCount >= 3) {
+				if (ports[2] != MACH_PORT_NULL) {
+					static char launchhookEnv[] = "DYLD_INSERT_LIBRARIES=/usr/lib/launchhook.dylib";
+					// Try to replace DOPAMINE_INITIALIZED (which we no longer need in env)
+					bool replaced = false;
+					for (int i = 0; envp[i] != NULL; i++) {
+						if (envp[i][0] == 'D' && envp[i][1] == 'O' && envp[i][2] == 'P' &&
+						    !strncmp(envp[i], "DOPAMINE_INITIALIZED=", 21)) {
+							envp[i] = launchhookEnv;
+							replaced = true;
+							break;
+						}
+					}
+					if (!replaced) {
+						// Env was fully stripped — append by overwriting NULL terminator
+						int i = 0;
+						while (envp[i] != NULL) i++;
+						envp[i] = launchhookEnv;
+						envp[i+1] = NULL;
+					}
+				}
+				vm_deallocate(mach_task_self(), (vm_address_t)ports, portsCount * sizeof(mach_port_t));
+			}
+		}
+		return;
+	}
 
 	if (_simple_getenv(envp, "DYLD_HOOK_PRINT") != NULL) {
 		gDyldHookLog = true;

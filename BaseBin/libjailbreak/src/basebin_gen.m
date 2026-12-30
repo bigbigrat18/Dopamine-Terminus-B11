@@ -144,6 +144,12 @@ int basebin_generate_internal(NSString *originUsrLibPath, NSString *basebinPath,
 		// Symlink .fakelib/systemhook.dylib -> /var/jb/basebin/systemhook.dylib
 		[[NSFileManager defaultManager] createSymbolicLinkAtPath:fakelibSystemHookPath withDestinationPath:targetSystemhookPath error:nil];
 
+		// Symlink .fakelib/launchhook.dylib -> /var/jb/basebin/launchdhook.dylib
+		// This allows the dyldhook to inject launchhook via a stable /usr/lib/ path
+		NSString *fakelibLaunchhookPath = [fakelibPath stringByAppendingPathComponent:@"launchhook.dylib"];
+		[[NSFileManager defaultManager] removeItemAtPath:fakelibLaunchhookPath error:nil];
+		[[NSFileManager defaultManager] createSymbolicLinkAtPath:fakelibLaunchhookPath withDestinationPath:[targetBasebinPath stringByAppendingPathComponent:@"launchdhook.dylib"] error:nil];
+
 		// Make libjailbreak reachable through /usr/lib for Sileo's giveMeRoot helper
 		[[NSFileManager defaultManager] removeItemAtPath:fakelibJailbreakPath error:nil];
 		[[NSFileManager defaultManager] createSymbolicLinkAtPath:fakelibJailbreakPath withDestinationPath:[targetBasebinPath stringByAppendingPathComponent:@"libjailbreak.dylib"] error:nil];

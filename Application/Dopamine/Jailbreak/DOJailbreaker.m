@@ -353,31 +353,53 @@ typedef NS_ENUM(NSInteger, JBErrorCode) {
         return [NSError errorWithDomain:JBErrorDomain code:JBErrorCodeFailedBasebinTrustcache userInfo:@{NSLocalizedDescriptionKey : @"Failed to load BaseBin trustcache"}];
     }
 
-    // Belt-and-suspenders: scan the basebin directory for ALL Mach-O files
-    // and add their CDHashes to a separate trustcache. This catches any dylibs
-    // (like libchoma.dylib) whose CDHashes may be missing from basebin.tc
-    // due to fat binary handling or trustcache tool bugs.
-    // jbctl is spawned BEFORE the fakelib bind mount (which provides the LV
-    // bypass hook), so it relies entirely on static trustcache entries.
-    cdhash_t *cdhashes = NULL;
-    uint32_t cdhashCount = 0;
-    directory_collect_untrusted_cdhashes_by_path(JBROOT_PATH("/basebin"), false, &cdhashes, &cdhashCount);
-    if (cdhashes && cdhashCount > 0) {
-        printf("[TC-FIX] Found %u untrusted CDHashes in basebin directory, adding to trustcache\n", cdhashCount);
+    // Scan ALL jbroot directories for untrusted CDHashes and add them.
+    // This covers basebin (jbctl, libchoma.dylib, etc.) AND installed apps
+    // (Sileo, Zebra in /Applications/) AND deb-installed binaries (/usr/).
+    // Without this, AMFI kills apps on exec before dyld's LV bypass can run.
+    const char *scanDirs[] = {
+        JBROOT_PATH("/basebin"),
+        JBROOT_PATH("/Applications"),
+        JBROOT_PATH("/usr/bin"),
+        JBROOT_PATH("/usr/sbin"),
+        JBROOT_PATH("/usr/lib"),
+        JBROOT_PATH("/usr/libexec"),
+        JBROOT_PATH("/Library/MobileSubstrate"),
+        NULL
+    };
+    cdhash_t *allCdhashes = NULL;
+    uint32_t totalCount = 0;
+    for (int i = 0; scanDirs[i] != NULL; i++) {
+        cdhash_t *cdhashes = NULL;
+        uint32_t count = 0;
+        directory_collect_untrusted_cdhashes_by_path(scanDirs[i], true, &cdhashes, &count);
+        if (cdhashes && count > 0) {
+            printf("[TC-FIX] %s: %u untrusted CDHashes\n", scanDirs[i], count);
+            cdhash_t *merged = realloc(allCdhashes, (totalCount + count) * sizeof(cdhash_t));
+            if (merged) {
+                memcpy(&merged[totalCount], cdhashes, count * sizeof(cdhash_t));
+                allCdhashes = merged;
+                totalCount += count;
+            }
+            free(cdhashes);
+        }
+    }
+    if (allCdhashes && totalCount > 0) {
+        printf("[TC-FIX] Total: %u untrusted CDHashes, uploading trustcache\n", totalCount);
         trustcache_file_v1 *extraTcFile = NULL;
-        if (trustcache_file_build_from_cdhashes(cdhashes, cdhashCount, &extraTcFile) == 0) {
-            uuid_t extraUUID = {'B','B','E','X','T','R','A','\0','\0','\0','\0','\0','\0','\0','\0','\0'};
+        if (trustcache_file_build_from_cdhashes(allCdhashes, totalCount, &extraTcFile) == 0) {
+            uuid_t extraUUID = {'J','B','R','O','O','T','T','C','\0','\0','\0','\0','\0','\0','\0','\0'};
             int r2 = trustcache_file_upload_with_uuid(extraTcFile, extraUUID);
             if (r2 != 0) {
-                printf("[TC-FIX] Warning: failed to upload extra basebin trustcache: %d\n", r2);
+                printf("[TC-FIX] Warning: failed to upload jbroot trustcache: %d\n", r2);
             } else {
-                printf("[TC-FIX] Successfully uploaded extra trustcache with %u entries\n", cdhashCount);
+                printf("[TC-FIX] Successfully uploaded jbroot trustcache with %u entries\n", totalCount);
             }
             free(extraTcFile);
         }
-        free(cdhashes);
+        free(allCdhashes);
     } else {
-        printf("[TC-FIX] All basebin binaries already trusted (0 untrusted CDHashes)\n");
+        printf("[TC-FIX] All jbroot binaries already trusted\n");
     }
 
     return nil;

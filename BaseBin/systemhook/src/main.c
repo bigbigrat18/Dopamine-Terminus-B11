@@ -1,5 +1,7 @@
 #include "common/common.h"
 
+#include <stdarg.h>
+#include <stdio.h>
 #include <mach-o/dyld.h>
 #include <mach-o/dyld_images.h>
 #include <mach-o/getsect.h>
@@ -346,19 +348,30 @@ int parse_dyldhook_jbinfo(char **jbRootPathOut, char **bootUUIDOut, char **sandb
 	return 0;
 }
 
+static void shlog(const char *fmt, ...) {
+	FILE *f = fopen("/var/jb/basebin/systemhook_load.log", "a");
+	if (!f) f = fopen("/var/mobile/systemhook_load.log", "a");
+	if (f) {
+		va_list ap; va_start(ap, fmt); vfprintf(f, fmt, ap); va_end(ap);
+		fprintf(f, "\n"); fclose(f);
+	}
+}
+
 __attribute__((constructor)) static void initializer(void)
 {
-	// Under normal circumstances, dyldhook will have already handled the check-in, so get the check-in information from the __jbinfo section
-	// For more information on the check-in process, check the comments in dyldhook
-	if (parse_dyldhook_jbinfo(&JB_RootPath, &JB_BootUUID, &JB_SandboxExtensions, &gFullyDebugged) != 0) {
-		// If under any circumstances dyldhook has *not* performed a check-in, do it now
-		// This code path is taken inside xpcproxy on iOS 16, because launchd apparently no longer passes it a bootstrap port
-		if (jbclient_process_checkin(&JB_RootPath, &JB_BootUUID, &JB_SandboxExtensions, &gFullyDebugged, NULL) == 0) {
+	shlog("[sh] pid=%d loading systemhook", getpid());
+
+	int jbinfoResult = parse_dyldhook_jbinfo(&JB_RootPath, &JB_BootUUID, &JB_SandboxExtensions, &gFullyDebugged);
+	shlog("[sh] pid=%d parse_dyldhook_jbinfo=%d fullyDebugged=%d", getpid(), jbinfoResult, gFullyDebugged);
+
+	if (jbinfoResult != 0) {
+		int checkinResult = jbclient_process_checkin(&JB_RootPath, &JB_BootUUID, &JB_SandboxExtensions, &gFullyDebugged, NULL);
+		shlog("[sh] pid=%d jbclient_process_checkin=%d fullyDebugged=%d", getpid(), checkinResult, gFullyDebugged);
+		if (checkinResult == 0) {
 			consume_tokenized_sandbox_extensions(JB_SandboxExtensions);
 		}
 		else {
-			// If neither dyldhook nor systemhook managed to perform the check-in, something is very wrong and the best thing we can do is bail out
-			// Should realistically never happen though
+			shlog("[sh] pid=%d BAIL — both check-in paths failed", getpid());
 			return;
 		}
 	}
@@ -374,22 +387,17 @@ __attribute__((constructor)) static void initializer(void)
 
 	// On iOS 26+, hooks have to be applied through hookd
 	if (__builtin_available(iOS 19.0, *)) {
+		shlog("[sh] pid=%d iOS 26+ hookd path", getpid());
 
-		// If available, use jbclient_mach_hookd_send_msg inside dyld instead...
-		// The reason for this is that dyldhook in itself is fully self contained without calling any external code
-		// We want to make sure no external code is invoked when some binary calls vm_protect
-		// This is mainly due to the fact if the binary is trying to remove the executable flag of a page our logic depends on, the binary will crash
-		// Frida is notorious for this, it hooks something in libsystem in every process it injects to
-		// Alternatively we could also
-		// - Implement inline mach_msg* syscalls into systemhook
-		// - Refactor all logic involving hookd into it's own library and implement the inline syscalls there
-		// But for now this works, the only problem could be something trying to hook a page in dyld itself....
 		void *dyld_jbclient_mach_hookd_send_msg = litehook_find_symbol(get_dyld_mach_header(), "_jbclient_mach_hookd_send_msg");
+		shlog("[sh] pid=%d dyld hookd_send_msg=%p", getpid(), dyld_jbclient_mach_hookd_send_msg);
 		if (dyld_jbclient_mach_hookd_send_msg) {
 			hookd_send_msg = dyld_jbclient_mach_hookd_send_msg;
 		}
 
-		if (process_requires_hookd()) {
+		bool needsHookd = process_requires_hookd();
+		shlog("[sh] pid=%d process_requires_hookd=%d", getpid(), needsHookd);
+		if (needsHookd) {
 			litehook_hook_memory = litehook_hook_memory_hookd;
 			litehook_hook_function(mach_vm_protect, mach_vm_protect_fixed);
 			init_hookd_external_support();
@@ -480,7 +488,10 @@ __attribute__((constructor)) static void initializer(void)
 		// On arm64e iOS 27+, only fully-debugged processes (3rd party / jailbreak apps)
 		// need CS_VALID hooks — their pages are modified which strips CS_VALID.
 		// System daemons don't have pages modified, so skip hooks to avoid hookd issues.
+		shlog("[sh] pid=%d arm64e hook check: iOS19=%d fullyDebugged=%d", getpid(),
+			__builtin_available(iOS 19.0, *) ? 1 : 0, gFullyDebugged);
 		if (__builtin_available(iOS 19.0, *) && gFullyDebugged) {
+			shlog("[sh] pid=%d applying csops/necp hooks via hookd", getpid());
 			litehook_hook_function(csops, csops_hook);
 			litehook_hook_function(csops_audittoken, csops_audittoken_hook);
 			litehook_hook_function(necp_match_policy, necp_match_policy_hook);
@@ -488,6 +499,7 @@ __attribute__((constructor)) static void initializer(void)
 			litehook_hook_function(necp_client_action, necp_client_action_hook);
 			litehook_hook_function(necp_session_open, necp_session_open_hook);
 			litehook_hook_function(necp_session_action, necp_session_action_hook);
+			shlog("[sh] pid=%d csops/necp hooks DONE", getpid());
 		}
 #endif
 		// Load tweaks if desired

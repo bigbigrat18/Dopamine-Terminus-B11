@@ -15,6 +15,9 @@
 #import "DOLogCrashViewController.h"
 #import <pthread.h>
 #import <sys/sysctl.h>
+#import <sys/socket.h>
+#import <netinet/in.h>
+#import <arpa/inet.h>
 #import <libjailbreak/libjailbreak.h>
 
 @interface DOMainViewController ()
@@ -77,11 +80,56 @@
                 [diag appendFormat:@"--- %@ ---\n%@\n", plistName, content ?: @"(unreadable)"];
             }
 
-            // Check running processes for jb daemons
-            FILE *ps = popen("ps aux 2>&1 | grep -E 'idownload|jbctl|hookd|boomerang' | grep -v grep", "r");
+            // Check fakelib bind mount — is patched dyld active?
+            NSString *fakelibDyld = @"/var/jb/basebin/.fakelib/dyld";
+            NSString *usrLibDyld = @"/usr/lib/dyld";
+            BOOL fakelibExists = [[NSFileManager defaultManager] fileExistsAtPath:fakelibDyld];
+            [diag appendFormat:@"fakelib dyld exists: %d\n", fakelibExists];
+
+            // Check if /usr/lib/dyld is the patched version by reading first bytes
+            NSData *dyldHead = [NSData dataWithContentsOfFile:usrLibDyld];
+            NSData *fakelibHead = [NSData dataWithContentsOfFile:fakelibDyld];
+            if (dyldHead.length > 0 && fakelibHead.length > 0) {
+                NSUInteger cmpLen = MIN(MIN(dyldHead.length, fakelibHead.length), (NSUInteger)4096);
+                BOOL dyldMatch = (memcmp(dyldHead.bytes, fakelibHead.bytes, cmpLen) == 0);
+                [diag appendFormat:@"/usr/lib/dyld matches fakelib dyld (first 4k): %d\n", dyldMatch];
+            }
+
+            // Check if the gen/dyld exists (the actual patched binary)
+            NSString *genDyld = @"/var/jb/basebin/gen/dyld";
+            BOOL genDyldExists = [[NSFileManager defaultManager] fileExistsAtPath:genDyld];
+            [diag appendFormat:@"gen/dyld exists: %d\n", genDyldExists];
+
+            // Check fakelib symlinks
+            NSString *fakelibDyldDest = [[NSFileManager defaultManager] destinationOfSymbolicLinkAtPath:fakelibDyld error:nil];
+            [diag appendFormat:@"fakelib/dyld symlink -> %@\n", fakelibDyldDest ?: @"(not a symlink or error)"];
+
+            // Check mount info for /usr/lib
+            FILE *mnt = popen("mount 2>&1 | grep -i 'usr/lib' || echo '(no /usr/lib mount)'", "r");
+            if (mnt) {
+                char buf[4096];
+                [diag appendString:@"--- mount (usr/lib) ---\n"];
+                while (fgets(buf, sizeof(buf), mnt)) {
+                    [diag appendFormat:@"%s", buf];
+                }
+                pclose(mnt);
+                [diag appendString:@"--- end ---\n"];
+            }
+
+            // Check systemhook in fakelib
+            NSString *fakelibSyshook = @"/var/jb/basebin/.fakelib/systemhook.dylib";
+            NSString *fakelibSyshookDest = [[NSFileManager defaultManager] destinationOfSymbolicLinkAtPath:fakelibSyshook error:nil];
+            [diag appendFormat:@"fakelib/systemhook.dylib -> %@\n", fakelibSyshookDest ?: @"(not a symlink or error)"];
+
+            // List /usr/lib/ first few entries to see if it's the fakelib
+            NSArray *usrLibContents = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:@"/usr/lib" error:nil];
+            [diag appendFormat:@"/usr/lib has systemhook.dylib: %d\n", [usrLibContents containsObject:@"systemhook.dylib"]];
+
+            // Check running processes for jb daemons (use full path)
+            FILE *ps = popen("/var/jb/basebin/jbctl 2>&1 || echo 'jbctl not runnable'", "r");
             if (ps) {
                 char buf[4096];
-                [diag appendString:@"--- running jb processes ---\n"];
+                [diag appendString:@"--- jbctl test ---\n"];
                 while (fgets(buf, sizeof(buf), ps)) {
                     [diag appendFormat:@"%s", buf];
                 }
@@ -89,11 +137,11 @@
                 [diag appendString:@"--- end ---\n"];
             }
 
-            // Check launchctl for loaded jb daemons
-            FILE *lc = popen("launchctl list 2>&1 | grep -iE 'dopamine|idownload|opa334' || echo '(none found)'", "r");
+            // Check SYSTEM domain for jb daemons (need root for this)
+            FILE *lc = popen("launchctl print system 2>&1 | head -50", "r");
             if (lc) {
                 char buf[4096];
-                [diag appendString:@"--- launchctl list (jb) ---\n"];
+                [diag appendString:@"--- launchctl print system ---\n"];
                 while (fgets(buf, sizeof(buf), lc)) {
                     [diag appendFormat:@"%s", buf];
                 }
@@ -101,17 +149,26 @@
                 [diag appendString:@"--- end ---\n"];
             }
 
-            // Check if launchd has DYLD_INSERT_LIBRARIES
-            FILE *env = popen("cat /proc/1/environ 2>&1 | tr '\\0' '\\n' | grep DYLD || echo '(no DYLD env)'", "r");
-            if (env) {
-                char buf[4096];
-                [diag appendString:@"--- launchd environ ---\n"];
-                while (fgets(buf, sizeof(buf), env)) {
-                    [diag appendFormat:@"%s", buf];
-                }
-                pclose(env);
-                [diag appendString:@"--- end ---\n"];
+            // Try to connect to idownloadd port 1337
+            int sock = socket(AF_INET, SOCK_STREAM, 0);
+            if (sock >= 0) {
+                struct sockaddr_in addr;
+                memset(&addr, 0, sizeof(addr));
+                addr.sin_family = AF_INET;
+                addr.sin_port = htons(1337);
+                addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+                struct timeval tv = { .tv_sec = 2, .tv_usec = 0 };
+                setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+
+                int cr = connect(sock, (struct sockaddr *)&addr, sizeof(addr));
+                [diag appendFormat:@"connect localhost:1337 (idownloadd): %s\n", cr == 0 ? "SUCCESS" : strerror(errno)];
+                close(sock);
             }
+
+            // Check if this process has DYLD_INSERT_LIBRARIES set
+            const char *myDyldInsert = getenv("DYLD_INSERT_LIBRARIES");
+            [diag appendFormat:@"my DYLD_INSERT_LIBRARIES: %s\n", myDyldInsert ?: "(null)"];
 
             [diag appendString:@"=== END DIAGNOSTICS ===\n"];
 

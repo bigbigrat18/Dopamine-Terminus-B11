@@ -121,9 +121,28 @@
             NSString *fakelibSyshookDest = [[NSFileManager defaultManager] destinationOfSymbolicLinkAtPath:fakelibSyshook error:nil];
             [diag appendFormat:@"fakelib/systemhook.dylib -> %@\n", fakelibSyshookDest ?: @"(not a symlink or error)"];
 
+            // Check launchhook symlink in fakelib
+            NSString *fakelibLaunchhook = @"/var/jb/basebin/.fakelib/launchhook.dylib";
+            NSString *fakelibLaunchhookDest = [[NSFileManager defaultManager] destinationOfSymbolicLinkAtPath:fakelibLaunchhook error:nil];
+            [diag appendFormat:@"fakelib/launchhook.dylib -> %@\n", fakelibLaunchhookDest ?: @"(MISSING - not created)"];
+            [diag appendFormat:@"/usr/lib/launchhook.dylib exists: %d\n", [[NSFileManager defaultManager] fileExistsAtPath:@"/usr/lib/launchhook.dylib"]];
+
             // List /usr/lib/ first few entries to see if it's the fakelib
             NSArray *usrLibContents = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:@"/usr/lib" error:nil];
             [diag appendFormat:@"/usr/lib has systemhook.dylib: %d\n", [usrLibContents containsObject:@"systemhook.dylib"]];
+            [diag appendFormat:@"/usr/lib has launchhook.dylib: %d\n", [usrLibContents containsObject:@"launchhook.dylib"]];
+
+            // Check launchd's envp via sysctl (proc_info)
+            FILE *envCheck = popen("ps -p 1 -E 2>&1 | head -5", "r");
+            if (envCheck) {
+                char buf[4096];
+                [diag appendString:@"--- launchd env (ps -p 1 -E) ---\n"];
+                while (fgets(buf, sizeof(buf), envCheck)) {
+                    [diag appendFormat:@"%s", buf];
+                }
+                pclose(envCheck);
+                [diag appendString:@"--- end ---\n"];
+            }
 
             // Check running processes for jb daemons (use full path)
             FILE *ps = popen("/var/jb/basebin/jbctl 2>&1 || echo 'jbctl not runnable'", "r");

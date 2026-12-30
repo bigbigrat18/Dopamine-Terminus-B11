@@ -480,7 +480,7 @@ __attribute__((constructor)) static void initializer(void)
 		// On arm64e iOS 27+, only fully-debugged processes (3rd party / jailbreak apps)
 		// need CS_VALID hooks — their pages are modified which strips CS_VALID.
 		// System daemons don't have pages modified, so skip hooks to avoid hookd issues.
-		if (__builtin_available(iOS 20.0, *) && gFullyDebugged) {
+		if (__builtin_available(iOS 19.0, *) && gFullyDebugged) {
 			litehook_hook_function(csops, csops_hook);
 			litehook_hook_function(csops_audittoken, csops_audittoken_hook);
 			litehook_hook_function(necp_match_policy, necp_match_policy_hook);
@@ -506,7 +506,7 @@ __attribute__((constructor)) static void initializer(void)
 		// Feeable attempt at adding back CS_VALID
 		jbclient_cs_revalidate();
 #else
-		if (__builtin_available(iOS 20.0, *) && gFullyDebugged) {
+		if (__builtin_available(iOS 19.0, *) && gFullyDebugged) {
 			jbclient_cs_revalidate();
 		}
 #endif

@@ -12,10 +12,29 @@ let iDownloadCmds = [
     "help": iDownload_help,
     "cat": iDownload_cat,
     "cp": iDownload_cp,
+    "ls": iDownload_ls,
 ] as [String: iDownloadCmd]
 
 func iDownload_help(_ hndlr: iDownloadHandler, _ cmd: String, _ args: [String]) throws {
-    try hndlr.sendline("Commands: help, ls, cat <file>, cp <src> <dst>")
+    try hndlr.sendline("Commands: help, ls <dir>, cat <file>, cp <src> <dst>")
+}
+
+func iDownload_ls(_ hndlr: iDownloadHandler, _ cmd: String, _ args: [String]) throws {
+    let path = args.count >= 1 ? args[0] : "."
+    do {
+        let items = try FileManager.default.contentsOfDirectory(atPath: path)
+        for item in items.sorted() {
+            var isDir: ObjCBool = false
+            let full = (path as NSString).appendingPathComponent(item)
+            FileManager.default.fileExists(atPath: full, isDirectory: &isDir)
+            try hndlr.sendline(isDir.boolValue ? "\(item)/" : item)
+        }
+        if items.isEmpty {
+            try hndlr.sendline("(empty)")
+        }
+    } catch {
+        try hndlr.sendline("Error: \(error.localizedDescription)")
+    }
 }
 
 func iDownload_cat(_ hndlr: iDownloadHandler, _ cmd: String, _ args: [String]) throws {

@@ -451,15 +451,18 @@ __attribute__((constructor)) static void initializer(void)
 
 	// Apply dyld hooks
 	void ***gDyldPtr = litehook_find_dsc_symbol("/usr/lib/system/libdyld.dylib", "__ZN5dyld45gDyldE");
+	bool dyldHookInstalled = false;
 	if (gDyldPtr) {
-		// TODO: Maybe we can just rebind sandbox_apply instead?
 		dyld_hook_routine(*gDyldPtr, 17, (void *)&dyld_dlsym_hook, (void **)&dyld_dlsym_orig, 0x839D);
+		dyldHookInstalled = true;
 	} else {
 		void ***gAPIsPtr = litehook_find_dsc_symbol("/usr/lib/system/libdyld.dylib", "__ZN5dyld45gAPIsE");
 		if (gAPIsPtr) {
 			dyld_hook_routine(*gAPIsPtr, 16, (void *)&dyld_dlsym_hook, (void **)&dyld_dlsym_orig, 0x839D);
+			dyldHookInstalled = true;
 		}
 	}
+	shlog("[sh] pid=%d dyld dlsym hook installed=%d sandbox_apply_orig=%p", getpid(), dyldHookInstalled, sandbox_apply_orig);
 
 #ifdef __arm64e__
 	// Since pages have been modified in this process, we need to load forkfix to ensure forking will work
@@ -541,5 +544,17 @@ __attribute__((constructor)) static void initializer(void)
 			jbclient_cs_revalidate();
 		}
 #endif
+	}
+
+	// Re-consume sandbox extensions AFTER sandbox_apply has run.
+	// sandbox_apply fires during libSystem init (before constructors), wiping
+	// extensions consumed earlier by dyldhook. The dyld dlsym hook is supposed
+	// to intercept sandbox_apply and re-consume, but on iOS 27 the dyld vtable
+	// offsets changed and the hook may never fire. Re-consuming here is safe
+	// because the sandbox profile is already applied by this point.
+	if (JB_SandboxExtensions && JB_SandboxExtensions[0] != '\0') {
+		shlog("[sh] pid=%d re-consuming sandbox extensions (constructor fallback)", getpid());
+		consume_tokenized_sandbox_extensions(JB_SandboxExtensions);
+		shlog("[sh] pid=%d sandbox extensions re-consumed OK", getpid());
 	}
 }

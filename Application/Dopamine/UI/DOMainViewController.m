@@ -191,6 +191,34 @@
             const char *myDyldInsert = getenv("DYLD_INSERT_LIBRARIES");
             [diag appendFormat:@"my DYLD_INSERT_LIBRARIES: %s\n", myDyldInsert ?: "(null)"];
 
+            // Check launch_log.txt (spawn hook log)
+            NSString *launchLog = [NSString stringWithContentsOfFile:@"/var/mobile/launch_log.txt" encoding:NSUTF8StringEncoding error:nil];
+            if (launchLog) {
+                NSArray *lines = [launchLog componentsSeparatedByString:@"\n"];
+                NSUInteger count = lines.count;
+                [diag appendFormat:@"launch_log.txt: %lu lines\n", (unsigned long)count];
+                NSUInteger start = count > 20 ? count - 20 : 0;
+                [diag appendString:@"--- last 20 lines of launch_log ---\n"];
+                for (NSUInteger i = start; i < count; i++) {
+                    [diag appendFormat:@"%@\n", lines[i]];
+                }
+                [diag appendString:@"--- end ---\n"];
+            } else {
+                [diag appendString:@"launch_log.txt: NOT FOUND (spawn hook not firing)\n"];
+            }
+
+            // Check if hookd process is running
+            FILE *hookdPs = popen("ps aux 2>&1 | grep -E 'hookd|idownloadd|jailbreakd' | grep -v grep", "r");
+            if (hookdPs) {
+                char buf[4096];
+                [diag appendString:@"--- jb daemon processes ---\n"];
+                while (fgets(buf, sizeof(buf), hookdPs)) {
+                    [diag appendFormat:@"%s", buf];
+                }
+                pclose(hookdPs);
+                [diag appendString:@"--- end ---\n"];
+            }
+
             [diag appendString:@"=== END DIAGNOSTICS ===\n"];
 
             [diag writeToFile:[docDir stringByAppendingPathComponent:@"post_jb_diag.log"]

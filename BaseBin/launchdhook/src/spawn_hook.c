@@ -19,7 +19,7 @@ extern int systemwide_trust_file_by_path(const char *path);
 extern int platform_set_process_debugged(uint64_t pid, bool fullyDebugged);
 extern void systemwide_domain_set_enabled(bool enabled);
 
-#define LOG_PROCESS_LAUNCHES 0
+#define LOG_PROCESS_LAUNCHES 1
 
 extern bool gInEarlyBoot;
 extern bool gFreeBootLogoBeforeBackboardd;
@@ -192,7 +192,14 @@ int __posix_spawn_hook(pid_t *restrict pid, const char *restrict path,
 	return posix_spawn_hook_shared(pid, path, desc, argv, envp, __posix_spawn_orig_wrapper, systemwide_trust_file_by_path, platform_set_process_debugged, jbsetting(jetsamMultiplier));
 }
 
+extern void dbg_log(const char *fmt, ...);
+
 void initSpawnHooks(void)
 {
-	litehook_hook_function(__posix_spawn, __posix_spawn_hook);
+	dbg_log("initSpawnHooks: hooking __posix_spawn %p -> %p", __posix_spawn, __posix_spawn_hook);
+	kern_return_t kr = litehook_hook_function(__posix_spawn, __posix_spawn_hook);
+	dbg_log("initSpawnHooks: litehook_hook_function returned %d (hookd path)", kr);
+	// Also apply GOT rebinding to catch callers that go through the GOT
+	litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, __posix_spawn, __posix_spawn_hook, NULL);
+	dbg_log("initSpawnHooks: GOT rebind also applied");
 }

@@ -46,13 +46,15 @@
             [diag appendFormat:@"uid=%d gid=%d pid=%d\n", getuid(), getgid(), getpid()];
             [diag appendFormat:@"isJailbroken=%d\n", [[DOEnvironmentManager sharedManager] isJailbroken]];
 
-            // Check if launchhook debug log exists
-            NSString *hookLog = @"/var/tmp/launchhook_debug.log";
-            BOOL hookLogExists = [[NSFileManager defaultManager] fileExistsAtPath:hookLog];
-            [diag appendFormat:@"launchhook_debug.log exists: %d\n", hookLogExists];
-            if (hookLogExists) {
-                NSString *content = [NSString stringWithContentsOfFile:hookLog encoding:NSUTF8StringEncoding error:nil];
-                [diag appendFormat:@"--- launchhook log ---\n%@\n--- end ---\n", content ?: @"(unreadable)"];
+            // Check launchhook debug log at all possible paths
+            NSArray *logPaths = @[@"/tmp/launchhook_debug.log", @"/var/tmp/launchhook_debug.log", @"/private/var/tmp/launchhook_debug.log"];
+            for (NSString *hookLog in logPaths) {
+                BOOL hookLogExists = [[NSFileManager defaultManager] fileExistsAtPath:hookLog];
+                [diag appendFormat:@"%@ exists: %d\n", hookLog, hookLogExists];
+                if (hookLogExists) {
+                    NSString *content = [NSString stringWithContentsOfFile:hookLog encoding:NSUTF8StringEncoding error:nil];
+                    [diag appendFormat:@"--- launchhook log ---\n%@\n--- end ---\n", content ?: @"(unreadable)"];
+                }
             }
 
             // Check key files

@@ -734,28 +734,33 @@ void *boomerang_server(struct boomerang_info *info)
     // On iOS 27 arm64e, DYLD_INSERT_LIBRARIES is stripped from launchd's env
     // during userspace reboot, so launchhook never loads post-reboot.
     // Workaround: manually bootstrap daemons and respring instead.
-    if (host_is_arm64e() && __builtin_available(iOS 27.0, *)) {
-        [[DOUIManager sharedInstance] sendLog:@"Bootstrapping daemons..." debug:NO];
+    if (host_is_arm64e() && __builtin_available(iOS 19.0, *)) {
+        [[DOUIManager sharedInstance] sendLog:@"[arm64e] Bootstrapping daemons (skip usrreboot)..." debug:NO];
 
         NSString *daemonsDir = JBROOT_PATH(@"/basebin/LaunchDaemons");
         NSArray *plists = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:daemonsDir error:nil];
         for (NSString *plist in plists) {
             NSString *fullPath = [daemonsDir stringByAppendingPathComponent:plist];
-            NSDictionary *plistDict = [NSDictionary dictionaryWithContentsOfFile:fullPath];
-            // Skip disabled daemons
-            if ([plistDict[@"Disabled"] boolValue]) continue;
-            exec_cmd_trusted("/bin/launchctl", "bootstrap", "system", fullPath.UTF8String, NULL);
+            // Force-enable all daemons (idownloadd plist has Disabled=true on disk
+            // even after user enables it via the toggle)
+            NSMutableDictionary *plistDict = [[NSDictionary dictionaryWithContentsOfFile:fullPath] mutableCopy];
+            if (plistDict[@"Disabled"]) {
+                [plistDict removeObjectForKey:@"Disabled"];
+                [plistDict writeToFile:fullPath atomically:YES];
+            }
+            int r = exec_cmd_trusted("/bin/launchctl", "bootstrap", "system", fullPath.UTF8String, NULL);
+            [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[arm64e] bootstrap %@: %d", plist, r] debug:NO];
         }
 
-        // Also bootstrap Library/LaunchDaemons (package manager daemons etc)
         NSString *libDaemonsDir = JBROOT_PATH(@"/Library/LaunchDaemons");
         plists = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:libDaemonsDir error:nil];
         for (NSString *plist in plists) {
             NSString *fullPath = [libDaemonsDir stringByAppendingPathComponent:plist];
-            exec_cmd_trusted("/bin/launchctl", "bootstrap", "system", fullPath.UTF8String, NULL);
+            int r = exec_cmd_trusted("/bin/launchctl", "bootstrap", "system", fullPath.UTF8String, NULL);
+            [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[arm64e] bootstrap %@: %d", plist, r] debug:NO];
         }
 
-        [[DOUIManager sharedInstance] sendLog:@"Respringing..." debug:NO];
+        [[DOUIManager sharedInstance] sendLog:@"[arm64e] Respringing..." debug:NO];
         exec_cmd_trusted(JBROOT_PATH("/usr/bin/killall"), "-9", "backboardd", NULL);
     } else {
         [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Rebooting Userspace") debug:NO];

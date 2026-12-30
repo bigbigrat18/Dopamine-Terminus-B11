@@ -36,7 +36,10 @@ bool gInEarlyBoot = true;
 static FILE *gDebugLog = NULL;
 void dbg_log(const char *fmt, ...) {
 	if (!gDebugLog) {
-		gDebugLog = fopen("/var/tmp/launchhook_debug.log", "a");
+		// Try multiple paths — /var/tmp may not exist on iOS
+		gDebugLog = fopen("/tmp/launchhook_debug.log", "a");
+		if (!gDebugLog) gDebugLog = fopen("/var/tmp/launchhook_debug.log", "a");
+		if (!gDebugLog) gDebugLog = fopen("/private/var/tmp/launchhook_debug.log", "a");
 	}
 	if (gDebugLog) {
 		va_list ap;

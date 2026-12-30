@@ -725,7 +725,7 @@ void *boomerang_server(struct boomerang_info *info)
     }
     // On arm64e iOS 26+, bootstrap daemons NOW while we still have root
     if (host_is_arm64e() && __builtin_available(iOS 19.0, *)) {
-        [[DOUIManager sharedInstance] sendLog:@"[arm64e] Bootstrapping daemons (uid=%d)..." debug:NO, getuid()];
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[arm64e] Bootstrapping daemons (uid=%d)...", getuid()] debug:NO];
 
         NSString *daemonsDir = JBROOT_PATH(@"/basebin/LaunchDaemons");
         NSArray *plists = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:daemonsDir error:nil];

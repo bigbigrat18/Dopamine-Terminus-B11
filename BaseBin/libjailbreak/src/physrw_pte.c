@@ -15,7 +15,7 @@ static pthread_mutex_t gLock;
 
 void flush_tlb(void)
 {
-	if (__builtin_available(iOS 27.0, *)) {
+	if (__builtin_available(iOS 20.0, *)) {
 		// HACK FIX: Tlb flush seems unreliable on iOS 27 :/
 		// I made sure the asid offset is correct, don't know what's wrong
 		// So we just fall back to the good old reliable (but slow) way

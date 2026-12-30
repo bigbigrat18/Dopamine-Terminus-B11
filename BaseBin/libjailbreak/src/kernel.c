@@ -107,7 +107,7 @@ uint64_t pa_index(uint64_t pa)
 
 uint64_t pai_to_pvh(uint64_t pai)
 {
-	if (__builtin_available(iOS 27.0, *)) {
+	if (__builtin_available(iOS 20.0, *)) {
 		if (ksymbol(SPTMArgs) != 0) {
 			uint64_t vm_page = vm_page_for_pai(pai);
 			if (!vm_page) return 0;
@@ -145,7 +145,7 @@ uint64_t pa_to_sptm_root_frame(uint64_t user_root_pt)
 
 		if (curRange) {
 			uint64_t surt = user_root_pt - curRange->startAddr + curRange->baseAddr;
-			if (__builtin_available(iOS 27.0, *)) {
+			if (__builtin_available(iOS 20.0, *)) {
 				return (surt & 0xFFFFFFFFFFFFC000LL | (sizeof(struct papt_range_compressed) * ((user_root_pt >> 10) & 0xF)) | 0x3C00);
 			}
 			else {
@@ -179,12 +179,12 @@ uint64_t pa_to_sptm_frame(uint64_t pa)
 		//
 		// Even though case 18 also branches to acquire_user_root_pt, it doesn't require special handling since the function itself checks for "== 41"
 
-		if (__builtin_available(iOS 27.0, *)) {
+		if (__builtin_available(iOS 20.0, *)) {
 			if (type == 41) {
 				candidate = pa_to_sptm_root_frame(pa);
 			}
 		}
-		else if (__builtin_available(iOS 26.4, *)) {
+		else if (__builtin_available(iOS 19.4, *)) {
 			if (type == 40) {
 				candidate = pa_to_sptm_root_frame(pa);
 			}

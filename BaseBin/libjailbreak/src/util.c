@@ -1273,7 +1273,7 @@ uint64_t vm_page_for_pnum(uint64_t pnum)
 	{
 		page = vm_pages + ((pnum - vm_pages_first_pnum) * ksizeof(vm_page));
 	}
-	else if (__builtin_available(iOS 27.0, *)) // pnum < vm_pages_first_pnum
+	else if (__builtin_available(iOS 20.0, *)) // pnum < vm_pages_first_pnum
 	{
 		// New path in iOS 27.0+ for pages between pmap_first_pnum and vm_pages_first_pnum
 		// Actually not a new path, but we have no need for supporting this API on lower versions at the moment

@@ -207,10 +207,10 @@
 
 - (void)sendLog:(NSString*)log debug:(BOOL)debug update:(BOOL)update
 {
-    if (!self.logView || !log)
+    if (!log)
         return;
 
-    // Write log to file for debugging
+    // Write log to file BEFORE any early returns so we capture everything
     static dispatch_once_t onceToken;
     static NSString *logPath;
     dispatch_once(&onceToken, ^{
@@ -223,6 +223,9 @@
     [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
     [fh synchronizeFile];
     [fh closeFile];
+
+    if (!self.logView)
+        return;
 
     [_logLock lock];
 

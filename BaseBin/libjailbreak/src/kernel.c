@@ -325,8 +325,8 @@ int cs_allow_invalid(uint64_t proc, bool emulateFully)
 						//proc_csflags_set(proc, CS_DEBUGGED | CS_INVALID_ALLOWED | CS_GET_TASK_ALLOW);
 
 						// XNU
-						proc_csflags_clear(proc, CS_KILL | CS_HARD);
-						proc_csflags_set(proc, CS_DEBUGGED);
+						proc_csflags_clear(proc, CS_KILL | CS_HARD | CS_RESTRICT);
+						proc_csflags_set(proc, CS_DEBUGGED | CS_GET_TASK_ALLOW);
 
 						task_set_memory_ownership_transfer(task, true);
 						// On arm64e, pmap_cs_allow_invalid handles the pmap-level code signing bypass

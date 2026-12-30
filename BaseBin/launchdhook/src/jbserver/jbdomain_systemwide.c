@@ -224,17 +224,11 @@ int systemwide_process_checkin(audit_token_t *processToken, char **rootPathOut, 
 		}
 	}
 #ifdef __arm64e__
-	// On arm64e iOS 26+, hookd modifies code pages in every injected process.
-	// This strips CS_VALID, so CS_DEBUGGED must be set to prevent CS_KILL.
-	// Force fullyDebugged for all non-platform processes that load systemhook.
-	{
-		uint32_t csf = 0;
-		if (csops_audittoken(pid, CS_OPS_STATUS, &csf, sizeof(csf), processToken) == 0) {
-			if (!(csf & CS_PLATFORM_BINARY)) {
-				fullyDebugged = true;
-			}
-		}
-	}
+	// On arm64e iOS 26+, CS_DEBUGGED must be set for ALL processes:
+	// 1. hookd modifies code pages → strips CS_VALID → CS_KILL terminates without CS_DEBUGGED
+	// 2. AMFI rejects DYLD_INSERT_LIBRARIES without CS_DEBUGGED → systemhook won't load
+	// CS_DEBUGGED is harmless for platform binaries (already have high trust).
+	fullyDebugged = true;
 #endif
 	*fullyDebuggedOut = fullyDebugged;
 

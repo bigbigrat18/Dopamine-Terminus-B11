@@ -212,37 +212,22 @@
     if (!log)
         return;
 
-    // Use C file I/O — NSFileHandle breaks after elevatePrivileges changes uid/sandbox
+    // Keep file descriptor open across the entire jailbreak — opening per-call
+    // fails after elevatePrivileges unsandboxes the process (the sandbox container
+    // path becomes unreachable for new opens, but an already-open fd stays valid)
     static dispatch_once_t onceToken;
-    static char primaryLogPath[1024];
-    static char fallbackLogPath[] = "/var/tmp/dopamine_debug.log";
+    static FILE *persistentLog = NULL;
     dispatch_once(&onceToken, ^{
         NSString *docDir = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
         NSString *path = [docDir stringByAppendingPathComponent:@"jailbreak.log"];
-        strlcpy(primaryLogPath, path.UTF8String, sizeof(primaryLogPath));
-        // Truncate both log files at start
-        FILE *f = fopen(primaryLogPath, "w");
-        if (f) fclose(f);
-        f = fopen(fallbackLogPath, "w");
-        if (f) fclose(f);
+        persistentLog = fopen(path.UTF8String, "w");
     });
 
     const char *msg = [[NSString stringWithFormat:@"%@\n", log] UTF8String];
 
-    // Write to primary log (sandbox container — retrievable via AFC)
-    FILE *f = fopen(primaryLogPath, "a");
-    if (f) {
-        fputs(msg, f);
-        fflush(f);
-        fclose(f);
-    }
-
-    // Always also write to fallback (readable after unsandbox, survives sandbox breakage)
-    FILE *f2 = fopen(fallbackLogPath, "a");
-    if (f2) {
-        fputs(msg, f2);
-        fflush(f2);
-        fclose(f2);
+    if (persistentLog) {
+        fputs(msg, persistentLog);
+        fflush(persistentLog);
     }
 
     if (!self.logView)

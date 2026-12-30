@@ -32,6 +32,19 @@
 - (void)viewDidLoad {
     [super viewDidLoad];
     [self setupStack];
+
+    // Copy launchhook debug log to sandbox Documents so it can be retrieved via AFC
+    if ([[DOEnvironmentManager sharedManager] isJailbroken]) {
+        dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            NSString *src = @"/var/tmp/launchhook_debug.log";
+            NSString *docDir = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+            NSString *dst = [docDir stringByAppendingPathComponent:@"launchhook_debug.log"];
+            NSData *data = [NSData dataWithContentsOfFile:src];
+            if (data) {
+                [data writeToFile:dst atomically:YES];
+            }
+        });
+    }
 }
 
 -(void)setupStack

@@ -741,14 +741,14 @@ void *boomerang_server(struct boomerang_info *info)
         NSArray *plists = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:daemonsDir error:nil];
         for (NSString *plist in plists) {
             NSString *fullPath = [daemonsDir stringByAppendingPathComponent:plist];
-            // Force-enable all daemons (idownloadd plist has Disabled=true on disk
-            // even after user enables it via the toggle)
+            // Remove Disabled key from plist so bootstrap doesn't skip it
             NSMutableDictionary *plistDict = [[NSDictionary dictionaryWithContentsOfFile:fullPath] mutableCopy];
             if (plistDict[@"Disabled"]) {
                 [plistDict removeObjectForKey:@"Disabled"];
-                [plistDict writeToFile:fullPath atomically:YES];
+                BOOL wrote = [plistDict writeToFile:fullPath atomically:YES];
+                [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[arm64e] removed Disabled from %@: %d", plist, wrote] debug:NO];
             }
-            int r = exec_cmd_trusted("/bin/launchctl", "bootstrap", "system", fullPath.UTF8String, NULL);
+            int r = exec_cmd_trusted(JBROOT_PATH("/usr/bin/launchctl"), "bootstrap", "system", fullPath.UTF8String, NULL);
             [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[arm64e] bootstrap %@: %d", plist, r] debug:NO];
         }
 
@@ -756,7 +756,7 @@ void *boomerang_server(struct boomerang_info *info)
         plists = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:libDaemonsDir error:nil];
         for (NSString *plist in plists) {
             NSString *fullPath = [libDaemonsDir stringByAppendingPathComponent:plist];
-            int r = exec_cmd_trusted("/bin/launchctl", "bootstrap", "system", fullPath.UTF8String, NULL);
+            int r = exec_cmd_trusted(JBROOT_PATH("/usr/bin/launchctl"), "bootstrap", "system", fullPath.UTF8String, NULL);
             [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[arm64e] bootstrap %@: %d", plist, r] debug:NO];
         }
 

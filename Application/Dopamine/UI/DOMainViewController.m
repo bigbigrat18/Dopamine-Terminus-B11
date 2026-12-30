@@ -47,7 +47,7 @@
             [diag appendFormat:@"isJailbroken=%d\n", [[DOEnvironmentManager sharedManager] isJailbroken]];
 
             // Check launchhook debug log at all possible paths
-            NSArray *logPaths = @[@"/tmp/launchhook_debug.log", @"/var/tmp/launchhook_debug.log", @"/private/var/tmp/launchhook_debug.log"];
+            NSArray *logPaths = @[@"/var/jb/basebin/launchhook_debug.log", @"/tmp/launchhook_debug.log", @"/var/tmp/launchhook_debug.log"];
             for (NSString *hookLog in logPaths) {
                 BOOL hookLogExists = [[NSFileManager defaultManager] fileExistsAtPath:hookLog];
                 [diag appendFormat:@"%@ exists: %d\n", hookLog, hookLogExists];

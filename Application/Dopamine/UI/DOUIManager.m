@@ -221,6 +221,7 @@
     NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:logPath];
     [fh seekToEndOfFile];
     [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]];
+    [fh synchronizeFile];
     [fh closeFile];
 
     [_logLock lock];

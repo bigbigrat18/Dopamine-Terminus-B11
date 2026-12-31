@@ -732,28 +732,17 @@ void *boomerang_server(struct boomerang_info *info)
         for (NSString *appName in appDirs) {
             if (![appName hasSuffix:@".app"]) continue;
             NSString *appPath = [appsDir stringByAppendingPathComponent:appName];
-            NSDirectoryEnumerator *enumerator = [fm enumeratorAtPath:appPath];
-            NSString *relativePath;
-            while ((relativePath = [enumerator nextObject])) {
-                NSString *fullPath = [appPath stringByAppendingPathComponent:relativePath];
-                BOOL isDir = NO;
-                [fm fileExistsAtPath:fullPath isDirectory:&isDir];
-                if (isDir) continue;
-                NSString *ext = [relativePath pathExtension];
-                if ([ext isEqualToString:@"plist"] || [ext isEqualToString:@"png"] ||
-                    [ext isEqualToString:@"jpg"] || [ext isEqualToString:@"nib"] ||
-                    [ext isEqualToString:@"strings"] || [ext isEqualToString:@"car"] ||
-                    [ext isEqualToString:@"storyboardc"] || [ext isEqualToString:@"json"] ||
-                    [ext isEqualToString:@"xml"] || [ext isEqualToString:@"js"] ||
-                    [ext isEqualToString:@"css"] || [ext isEqualToString:@"html"] ||
-                    [ext isEqualToString:@"lproj"]) continue;
-                // Always sign with entitlements — ldid replaces entitlements so binaries that
-                // already have them will get these three added (their originals are lost, but
-                // the jailbreak grants everything via CS_DEBUGGED + trustcache anyway)
-                exec_cmd_trusted(ldidPath.UTF8String, entArg.UTF8String, fullPath.UTF8String, NULL);
-            }
+            // Only sign the main executable from Info.plist — not every file in the bundle
+            NSString *infoPlistPath = [appPath stringByAppendingPathComponent:@"Info.plist"];
+            NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:infoPlistPath];
+            NSString *execName = plist[@"CFBundleExecutable"];
+            if (!execName) continue;
+            NSString *execPath = [appPath stringByAppendingPathComponent:execName];
+            if (![fm fileExistsAtPath:execPath]) continue;
+            int ret = exec_cmd_trusted(ldidPath.UTF8String, entArg.UTF8String, execPath.UTF8String, NULL);
+            printf("[TC-FIX] ldid -S<ent> %s -> exit %d\n", execPath.UTF8String, ret);
         }
-        [[NSFileManager defaultManager] removeItemAtPath:entPath error:nil];
+        [fm removeItemAtPath:entPath error:nil];
         printf("[TC-FIX] Re-signed app binaries with ldid (entitlements injected where missing)\n");
     }
 

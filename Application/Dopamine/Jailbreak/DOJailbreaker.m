@@ -747,12 +747,19 @@ void *boomerang_server(struct boomerang_info *info)
             "  exec=${appname%%.app}\n"
             "  [ -f \"$app/$exec\" ] || continue\n"
             "  %@ -S$ENT \"$app/$exec\"\n"
-            "  [ -f \"$app/giveMeRoot\" ] && %@ -S$ENT \"$app/giveMeRoot\"\n"
             "  %@ trust \"$app/$exec\"\n"
-            "  [ -f \"$app/giveMeRoot\" ] && %@ trust \"$app/giveMeRoot\"\n"
+            "  [ -f \"$app/giveMeRoot\" ] && %@ -S$ENT \"$app/giveMeRoot\" && %@ trust \"$app/giveMeRoot\"\n"
+            "  for lib in $(find \"$app\" -name '*.dylib' -o -name '*.framework' -type d 2>/dev/null); do\n"
+            "    if [ -d \"$lib\" ]; then\n"
+            "      fwbin=$(find \"$lib\" -maxdepth 1 -type f ! -name '*.plist' ! -name '*.h' | head -1)\n"
+            "      [ -n \"$fwbin\" ] && %@ -S$ENT \"$fwbin\" && %@ trust \"$fwbin\"\n"
+            "    else\n"
+            "      %@ -S$ENT \"$lib\" && %@ trust \"$lib\"\n"
+            "    fi\n"
+            "  done\n"
             "done\n"
             "rm -f $ENT\n",
-            JBROOT_PATH(@""), ldid, zebraBin, appsDir, ldid, ldid, jbctl, jbctl];
+            JBROOT_PATH(@""), ldid, zebraBin, appsDir, ldid, jbctl, ldid, jbctl, ldid, jbctl, ldid, jbctl];
         NSString *scriptPath = JBROOT_PATH(@"/basebin/resign_apps.sh");
         [script writeToFile:scriptPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         chmod(scriptPath.UTF8String, 0755);

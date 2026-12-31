@@ -736,7 +736,7 @@ void *boomerang_server(struct boomerang_info *info)
 
         NSString *appsDir = JBROOT_PATH(@"/Applications");
         NSString *ldidPath = JBROOT_PATH(@"/usr/bin/ldid");
-        NSString *entPath = JBROOT_PATH(@"/basebin/jb_default_ent.plist");
+        NSString *entPath = @"/tmp/jb_ent.plist";
         NSString *entXml = @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
             "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
             "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
@@ -747,6 +747,12 @@ void *boomerang_server(struct boomerang_info *info)
             "\t<key>com.apple.private.security.system-application</key>\n\t<true/>\n"
             "\t<key>com.apple.private.skip-library-validation</key>\n\t<true/>\n"
             "\t<key>com.apple.private.persona-mgmt</key>\n\t<true/>\n"
+            "\t<key>com.apple.private.security.disk-device-access</key>\n\t<true/>\n"
+            "\t<key>com.apple.private.security.storage.universalaccess</key>\n\t<true/>\n"
+            "\t<key>com.apple.private.security.storage.containers</key>\n\t<true/>\n"
+            "\t<key>com.apple.private.security.storage.AppBundles</key>\n\t<true/>\n"
+            "\t<key>com.apple.private.security.storage.AppDataContainers</key>\n\t<true/>\n"
+            "\t<key>com.apple.private.spawn-subsystem-root</key>\n\t<true/>\n"
             "</dict>\n</plist>\n";
         NSError *writeErr = nil;
         BOOL wrote = [entXml writeToFile:entPath atomically:YES encoding:NSUTF8StringEncoding error:&writeErr];
@@ -782,7 +788,7 @@ void *boomerang_server(struct boomerang_info *info)
                 printf("[TC-FIX] ldid giveMeRoot in %s -> exit %d\n", [appName UTF8String], ret);
             }
         }
-        [fm removeItemAtPath:entPath error:nil];
+        [[NSFileManager defaultManager] removeItemAtPath:entPath error:nil];
     }
 
     // Reload trustcache with new CDHashes from re-signed binaries

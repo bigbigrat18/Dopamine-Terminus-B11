@@ -710,9 +710,9 @@ void *boomerang_server(struct boomerang_info *info)
     {
         NSString *appsDir = JBROOT_PATH(@"/Applications");
         NSString *ldidPath = JBROOT_PATH(@"/usr/bin/ldid");
-        // Write entitlements plist to app's real tmp dir (NSTemporaryDirectory gives the
-        // full container path like /private/var/.../tmp/ — ldid runs as root and can read it)
-        NSString *entPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"jb_default_ent.plist"];
+        // Write entitlements plist to jbroot (app sandbox allows writes there since
+        // prepareBootstrap already wrote the whole bootstrap to this path)
+        NSString *entPath = JBROOT_PATH(@"/basebin/jb_default_ent.plist");
         NSString *entXml = @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
             "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
             "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"

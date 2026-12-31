@@ -710,19 +710,21 @@ void *boomerang_server(struct boomerang_info *info)
     {
         NSString *appsDir = JBROOT_PATH(@"/Applications");
         NSString *ldidPath = JBROOT_PATH(@"/usr/bin/ldid");
-        NSString *entPath = @"/tmp/jb_default_ent.plist";
-        // Write entitlements via trusted sh (app sandbox blocks NSString writeToFile to /tmp)
-        exec_cmd_trusted(JBROOT_PATH("/bin/sh"), "-c",
-            "cat > /tmp/jb_default_ent.plist << 'ENTEOF'\n"
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+        // Write entitlements plist to app's real tmp dir (NSTemporaryDirectory gives the
+        // full container path like /private/var/.../tmp/ — ldid runs as root and can read it)
+        NSString *entPath = [NSTemporaryDirectory() stringByAppendingPathComponent:@"jb_default_ent.plist"];
+        NSString *entXml = @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
             "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
             "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
             "<plist version=\"1.0\">\n<dict>\n"
             "\t<key>platform-application</key>\n\t<true/>\n"
             "\t<key>com.apple.private.security.no-container</key>\n\t<true/>\n"
             "\t<key>com.apple.private.skip-library-validation</key>\n\t<true/>\n"
-            "</dict>\n</plist>\n"
-            "ENTEOF", NULL);
+            "</dict>\n</plist>\n";
+        NSError *writeErr = nil;
+        BOOL wrote = [entXml writeToFile:entPath atomically:YES encoding:NSUTF8StringEncoding error:&writeErr];
+        printf("[TC-FIX] Wrote entitlements to %s (success=%d err=%s)\n",
+               entPath.UTF8String, wrote, writeErr ? writeErr.localizedDescription.UTF8String : "none");
         NSString *entArg = [NSString stringWithFormat:@"-S%@", entPath];
 
         NSFileManager *fm = [NSFileManager defaultManager];
@@ -751,7 +753,7 @@ void *boomerang_server(struct boomerang_info *info)
                 exec_cmd_trusted(ldidPath.UTF8String, entArg.UTF8String, fullPath.UTF8String, NULL);
             }
         }
-        exec_cmd_trusted("/bin/rm", "-f", entPath.UTF8String, NULL);
+        [[NSFileManager defaultManager] removeItemAtPath:entPath error:nil];
         printf("[TC-FIX] Re-signed app binaries with ldid (entitlements injected where missing)\n");
     }
 

@@ -712,14 +712,6 @@ void *boomerang_server(struct boomerang_info *info)
     }
     [[DOUIManager sharedInstance] sendLog:@"[DBG] trustcache loaded OK" debug:NO];
 
-    // Second trustcache load to pick up any CDHashes that weren't ready on first pass
-    *errOut = [self loadBasebinTrustcache];
-    if (*errOut) {
-        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] trustcache reload FAILED: %@", *errOut] debug:NO];
-    } else {
-        [[DOUIManager sharedInstance] sendLog:@"[DBG] trustcache reloaded OK" debug:NO];
-    }
-
     if (removeJailbreakEnabled) {
         *errOut = [self removeJailbreak];
         [self cleanUpPostExploitation];

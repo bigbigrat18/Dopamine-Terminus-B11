@@ -157,6 +157,7 @@ static int spawn_exec_hook_common(bool isExec,
 		struct _posix_spawn_args_desc *desc,
 								 int (*trust_binary)(const char *path),
 								double jetsamMultiplier,
+								 int (*set_process_debugged)(uint64_t pid, bool fullyDebugged),
 								 int (^orig)(pid_t *pid, char *const envp[restrict]))
 {
 	if (!path) {
@@ -309,6 +310,32 @@ static int spawn_exec_hook_common(bool isExec,
 		}
 	}
 
+	// Pre-spawn CS_DEBUGGED: for jailbreak app binaries, start the process suspended
+	// so we can set CS_DEBUGGED before dyld runs (fixes AMFI rejecting DYLD_INSERT_LIBRARIES
+	// for binaries without platform-application entitlement, e.g. Sileo/Filza on arm64e)
+	// Only target jbroot /Applications/ to avoid deadlocking system daemons
+	bool hookSuspendedForDebug = false;
+	const char *jbAppsPrefix = JBROOT_PATH("/Applications/");
+	if (shouldInsertJBEnv && set_process_debugged && !isExec && attrStruct
+		&& string_has_prefix(path, jbAppsPrefix)) {
+		bool willBeSuspended = (personaFixUid == 0 || personaFixGid == 0);
+		if (!willBeSuspended) {
+			short curFlags = 0;
+			posix_spawnattr_getflags(&attr, &curFlags);
+			willBeSuspended = (curFlags & POSIX_SPAWN_START_SUSPENDED);
+		}
+		if (!willBeSuspended) {
+			hookSuspendedForDebug = true;
+			short curFlags = 0;
+			posix_spawnattr_getflags(&attr, &curFlags);
+			if (!flagsModified) {
+				flagsModified = true;
+				origFlags = curFlags;
+			}
+			posix_spawnattr_setflags(&attr, curFlags | POSIX_SPAWN_START_SUSPENDED);
+		}
+	}
+
 	int r = -1;
 
 	pid_t childPid = -1;
@@ -369,11 +396,23 @@ static int spawn_exec_hook_common(bool isExec,
 		envbuf_free(envc);
 	}
 
+	// Set CS_DEBUGGED on the child BEFORE it starts running
+	// This must happen before any SIGCONT so AMFI sees CS_DEBUGGED when dyld loads
+	if (shouldInsertJBEnv && set_process_debugged && childPid != -1
+		&& string_has_prefix(path, jbAppsPrefix)) {
+		set_process_debugged((uint64_t)childPid, true);
+	}
+
 	if ((personaFixUid == 0 || personaFixGid == 0) && childPid != -1) {
 		jbclient_persona_fix(childPid, personaFixUid, personaFixGid);
 		if (personaFixNeedsResume) {
 			kill(childPid, SIGCONT);
 		}
+	}
+
+	// Resume if we suspended for the CS_DEBUGGED fix
+	if (hookSuspendedForDebug && childPid != -1) {
+		kill(childPid, SIGCONT);
 	}
 
 	// Revert any modifications to attr
@@ -409,7 +448,7 @@ int posix_spawn_hook_shared(pid_t *restrict pid,
 {
 	int (*posix_spawn_orig)(pid_t *restrict, const char *restrict, struct _posix_spawn_args_desc *, char *const[restrict], char *const[restrict]) = orig;
 
-	int r = spawn_exec_hook_common(false, path, argv, envp, desc, trust_binary, jetsamMultiplier, ^int(pid_t *pidOut, char *const envp_patched[restrict]) {
+	int r = spawn_exec_hook_common(false, path, argv, envp, desc, trust_binary, jetsamMultiplier, set_process_debugged, ^int(pid_t *pidOut, char *const envp_patched[restrict]) {
 		int rr = posix_spawn_orig(pid ?: pidOut, path, desc, argv, envp_patched);
 		if (rr == 0 && pid && pidOut) {
 			*pidOut = *pid;
@@ -467,7 +506,7 @@ int execve_hook_shared(const char *path,
 {
 	int (*execve_orig)(const char *, char *const[], char *const[]) = orig;
 
-	int r = spawn_exec_hook_common(true, path, argv, envp, NULL, trust_binary, 0, ^int(pid_t *pidOut, char *const envp_patched[restrict]){
+	int r = spawn_exec_hook_common(true, path, argv, envp, NULL, trust_binary, 0, NULL, ^int(pid_t *pidOut, char *const envp_patched[restrict]){
 		return execve_orig(path, argv, envp_patched);
 	});
 

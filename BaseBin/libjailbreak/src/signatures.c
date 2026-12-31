@@ -101,6 +101,30 @@ bool macho_parse_code_signature(MachO *macho, cdhash_t cdhashOut)
 	return isAdhocSigned;
 }
 
+bool code_signature_calculate_cdhash(CS_SuperBlob *superblob, cdhash_t cdhashOut)
+{
+	bool success = false;
+	CS_DecodedSuperBlob *decodedSuperblob = csd_superblob_decode(superblob);
+	if (decodedSuperblob) {
+		if (csd_superblob_calculate_best_cdhash(decodedSuperblob, cdhashOut, NULL) == 0) {
+			success = true;
+		}
+		csd_superblob_free(decodedSuperblob);
+	}
+	return success;
+}
+
+bool macho_parse_code_signature_any(MachO *macho, cdhash_t cdhashOut)
+{
+	bool success = false;
+	CS_SuperBlob *superblob = macho_read_code_signature(macho);
+	if (superblob) {
+		success = code_signature_calculate_cdhash(superblob, cdhashOut);
+		free(superblob);
+	}
+	return success;
+}
+
 void fat_collect_untrusted_cdhashes(Fat *fat, cdhash_t **cdhashesOut, uint32_t *cdhashCountOut)
 {
 	__block cdhash_t *cdhashes = NULL;
@@ -129,7 +153,7 @@ void fat_collect_all_cdhashes(Fat *fat, cdhash_t **cdhashesOut, uint32_t *cdhash
 	fat_enumerate_slices(fat, ^(MachO *macho, bool *stop) {
 		if (macho_is_mappable(macho)) {
 			cdhash_t cdhash;
-			if (macho_parse_code_signature(macho, cdhash)) {
+			if (macho_parse_code_signature_any(macho, cdhash)) {
 				cdhashCount++;
 				cdhashes = realloc(cdhashes, cdhashCount * sizeof(cdhash_t));
 				memcpy(cdhashes[cdhashCount-1], cdhash, sizeof(cdhash));

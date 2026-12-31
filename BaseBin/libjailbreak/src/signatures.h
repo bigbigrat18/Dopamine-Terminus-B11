@@ -18,6 +18,8 @@ struct siginfo {
 typedef uint8_t cdhash_t[CS_CDHASH_LEN];
 
 bool code_signature_calculate_adhoc_cdhash(CS_SuperBlob *superblob, cdhash_t cdhashOut);
+bool code_signature_calculate_cdhash(CS_SuperBlob *superblob, cdhash_t cdhashOut);
+bool macho_parse_code_signature_any(MachO *macho, cdhash_t cdhashOut);
 void fat_collect_untrusted_cdhashes(Fat *fat, cdhash_t **cdhashesOut, uint32_t *cdhashCountOut);
 void fat_collect_all_cdhashes(Fat *fat, cdhash_t **cdhashesOut, uint32_t *cdhashCountOut);
 void file_collect_untrusted_cdhashes(int fd, cdhash_t **cdhashesOut, uint32_t *cdhashCountOut);

@@ -702,7 +702,42 @@ void *boomerang_server(struct boomerang_info *info)
         printf("Creating safe mode marker file since tweaks were disabled in settings\n");
         [[NSData data] writeToFile:JBROOT_PATH(@"/basebin/.safe_mode") atomically:YES];
     }
-    
+
+    // Re-sign app binaries with ldid to fix page hashes for certificate-signed apps (e.g. Sileo)
+    // Without this, the kernel validates code pages against the original CodeDirectory hashes
+    // and kills the process with SIGKILL - CODESIGNING even though the CDHash is in the trustcache
+    [[DOUIManager sharedInstance] sendLog:@"Re-signing app binaries..." debug:NO];
+    {
+        NSString *appsDir = JBROOT_PATH(@"/Applications");
+        NSString *ldidPath = JBROOT_PATH(@"/usr/bin/ldid");
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSArray *appDirs = [fm contentsOfDirectoryAtPath:appsDir error:nil];
+        for (NSString *appName in appDirs) {
+            if (![appName hasSuffix:@".app"]) continue;
+            NSString *appPath = [appsDir stringByAppendingPathComponent:appName];
+            NSDirectoryEnumerator *enumerator = [fm enumeratorAtPath:appPath];
+            NSString *relativePath;
+            while ((relativePath = [enumerator nextObject])) {
+                NSString *fullPath = [appPath stringByAppendingPathComponent:relativePath];
+                BOOL isDir = NO;
+                [fm fileExistsAtPath:fullPath isDirectory:&isDir];
+                if (isDir) continue;
+                // Skip non-binary files by extension
+                NSString *ext = [relativePath pathExtension];
+                if ([ext isEqualToString:@"plist"] || [ext isEqualToString:@"png"] ||
+                    [ext isEqualToString:@"jpg"] || [ext isEqualToString:@"nib"] ||
+                    [ext isEqualToString:@"strings"] || [ext isEqualToString:@"car"] ||
+                    [ext isEqualToString:@"storyboardc"] || [ext isEqualToString:@"json"] ||
+                    [ext isEqualToString:@"xml"] || [ext isEqualToString:@"js"] ||
+                    [ext isEqualToString:@"css"] || [ext isEqualToString:@"html"] ||
+                    [ext isEqualToString:@"lproj"]) continue;
+                // Try ldid on potential Mach-O files; it silently fails on non-Mach-Os
+                exec_cmd_trusted(ldidPath.UTF8String, "-S", fullPath.UTF8String, NULL);
+            }
+        }
+        printf("[TC-FIX] Re-signed app binaries with ldid\n");
+    }
+
     [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Loading BaseBin TrustCache") debug:NO];
     *errOut = [self loadBasebinTrustcache];
     if (*errOut) {

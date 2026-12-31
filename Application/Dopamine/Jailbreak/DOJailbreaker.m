@@ -743,20 +743,10 @@ void *boomerang_server(struct boomerang_info *info)
                     [ext isEqualToString:@"xml"] || [ext isEqualToString:@"js"] ||
                     [ext isEqualToString:@"css"] || [ext isEqualToString:@"html"] ||
                     [ext isEqualToString:@"lproj"]) continue;
-                // Check if binary already has entitlements
-                // Use a pipe to capture ldid -e output
-                NSString *checkCmd = [NSString stringWithFormat:@"%@ -e '%@' 2>/dev/null | head -1",
-                                      ldidPath, fullPath];
-                FILE *fp = popen(checkCmd.UTF8String, "r");
-                char buf[64] = {0};
-                if (fp) { fgets(buf, sizeof(buf), fp); pclose(fp); }
-                bool hasEntitlements = (strlen(buf) > 0 && strstr(buf, "<?xml") != NULL);
-
-                if (hasEntitlements) {
-                    exec_cmd_trusted(ldidPath.UTF8String, "-S", fullPath.UTF8String, NULL);
-                } else {
-                    exec_cmd_trusted(ldidPath.UTF8String, entArg.UTF8String, fullPath.UTF8String, NULL);
-                }
+                // Always sign with entitlements — ldid replaces entitlements so binaries that
+                // already have them will get these three added (their originals are lost, but
+                // the jailbreak grants everything via CS_DEBUGGED + trustcache anyway)
+                exec_cmd_trusted(ldidPath.UTF8String, entArg.UTF8String, fullPath.UTF8String, NULL);
             }
         }
         [[NSFileManager defaultManager] removeItemAtPath:entPath error:nil];

@@ -3,6 +3,9 @@
 #import <libroot.h>
 #import <libproc.h>
 #import <xpc/xpc.h>
+#import <dlfcn.h>
+
+extern xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *);
 
 static BOOL uicacheProcessForAuditToken(audit_token_t *token)
 {
@@ -17,6 +20,18 @@ static id (*orig_LSCopyEntitlementValueForAuditToken)(audit_token_t *token, CFSt
 static id (*orig_LSCopyEntitlementValueForXPCConnection)(xpc_connection_t connection, CFStringRef entitlement);
 
 extern void xpc_connection_get_audit_token(xpc_connection_t connection, audit_token_t *token);
+
+static xpc_object_t (*orig_xpc_copy_entitlement_for_token)(const char *, audit_token_t *);
+static xpc_object_t hook_xpc_copy_entitlement_for_token(const char *entitlement, audit_token_t *token)
+{
+	xpc_object_t origValue = orig_xpc_copy_entitlement_for_token(entitlement, token);
+	if (!origValue && entitlement && token &&
+		strcmp(entitlement, "com.apple.private.coreservices.can-register-install-results") == 0 &&
+		uicacheProcessForAuditToken(token)) {
+		return xpc_bool_create(true);
+	}
+	return origValue;
+}
 
 static id hook_LSCopyEntitlementValueForAuditToken(audit_token_t *token, CFStringRef entitlement)
 {
@@ -80,5 +95,14 @@ void lsdInit(void)
 			MSHookFunction(tokenSymbol, (void *)&hook_LSCopyEntitlementValueForAuditToken, (void **)&orig_LSCopyEntitlementValueForAuditToken);
 			MSHookFunction(xpcSymbol, (void *)&hook_LSCopyEntitlementValueForXPCConnection, (void **)&orig_LSCopyEntitlementValueForXPCConnection);
 		}
+	}
+
+	// fallback: hook xpc_copy_entitlement_for_token directly in libxpc
+	// on iOS 27 the CoreServices symbols may be stripped from the shared cache,
+	// but the low-level xpc entitlement check is always available
+	void *xpcEntFunc = dlsym(RTLD_DEFAULT, "xpc_copy_entitlement_for_token");
+	NSLog(@"[rootlesshooks] lsd xpc_copy_entitlement_for_token fallback=%p", xpcEntFunc);
+	if (xpcEntFunc) {
+		MSHookFunction(xpcEntFunc, (void *)&hook_xpc_copy_entitlement_for_token, (void **)&orig_xpc_copy_entitlement_for_token);
 	}
 }

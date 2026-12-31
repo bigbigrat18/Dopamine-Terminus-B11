@@ -14,11 +14,9 @@ static BOOL hook_registerApplicationDictionary(id self, SEL _cmd, NSDictionary *
 			id result = ((id (*)(id, SEL, NSArray *, NSUUID *, id, id, NSError **))objc_msgSend)(
 				self, selector, @[dict], [NSUUID UUID], nil, nil, &error);
 			if (result) return YES;
-			NSLog(@"[rootlesshooks] registration of %@ failed: %@", dict[@"Path"], error);
-			return NO;
+			NSLog(@"[rootlesshooks] containerized registration of %@ failed: %@, falling back to original", dict[@"Path"], error);
 		} @catch (NSException *exception) {
-			NSLog(@"[rootlesshooks] registration of %@ threw %@: %@", dict[@"Path"], exception.name, exception.reason);
-			return NO;
+			NSLog(@"[rootlesshooks] containerized registration of %@ threw %@: %@, falling back to original", dict[@"Path"], exception.name, exception.reason);
 		}
 	}
 	return orig_registerApplicationDictionary ? orig_registerApplicationDictionary(self, _cmd, dict) : NO;

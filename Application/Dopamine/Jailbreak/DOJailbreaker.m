@@ -712,6 +712,60 @@ void *boomerang_server(struct boomerang_info *info)
     }
     [[DOUIManager sharedInstance] sendLog:@"[DBG] trustcache loaded OK" debug:NO];
 
+    // Re-sign app binaries with ldid AFTER trustcache loads (ldid needs to be trusted to run)
+    // Then reload trustcache with new CDHashes from re-signed binaries
+    [[DOUIManager sharedInstance] sendLog:@"Re-signing app binaries..." debug:NO];
+    {
+        NSString *appsDir = JBROOT_PATH(@"/Applications");
+        NSString *ldidPath = JBROOT_PATH(@"/usr/bin/ldid");
+        NSString *entPath = JBROOT_PATH(@"/basebin/jb_default_ent.plist");
+        NSString *entXml = @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+            "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+            "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+            "<plist version=\"1.0\">\n<dict>\n"
+            "\t<key>platform-application</key>\n\t<true/>\n"
+            "\t<key>com.apple.private.security.no-container</key>\n\t<true/>\n"
+            "\t<key>com.apple.private.skip-library-validation</key>\n\t<true/>\n"
+            "</dict>\n</plist>\n";
+        NSError *writeErr = nil;
+        BOOL wrote = [entXml writeToFile:entPath atomically:YES encoding:NSUTF8StringEncoding error:&writeErr];
+        printf("[TC-FIX] Wrote entitlements to %s (success=%d err=%s)\n",
+               entPath.UTF8String, wrote, writeErr ? writeErr.localizedDescription.UTF8String : "none");
+        NSString *entArg = [NSString stringWithFormat:@"-S%@", entPath];
+
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSArray *appDirs = [fm contentsOfDirectoryAtPath:appsDir error:nil];
+        for (NSString *appName in appDirs) {
+            if (![appName hasSuffix:@".app"]) continue;
+            NSString *appPath = [appsDir stringByAppendingPathComponent:appName];
+            NSString *infoPlistPath = [appPath stringByAppendingPathComponent:@"Info.plist"];
+            NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:infoPlistPath];
+            NSString *execName = plist[@"CFBundleExecutable"];
+            if (!execName) continue;
+            NSString *execPath = [appPath stringByAppendingPathComponent:execName];
+            if (![fm fileExistsAtPath:execPath]) continue;
+            // Trust ldid then run as root (exec_cmd doesn't set uid 0, so ldid can't write)
+            jbclient_trust_file_by_path(ldidPath.UTF8String);
+            NSDictionary *attrsBefore = [fm attributesOfItemAtPath:execPath error:nil];
+            int ret = exec_cmd_root(ldidPath.UTF8String, entArg.UTF8String, execPath.UTF8String, NULL);
+            NSDictionary *attrsAfter = [fm attributesOfItemAtPath:execPath error:nil];
+            printf("[TC-FIX] ldid -S<ent> %s -> exit %d (size %llu->%llu)\n",
+                   [appName UTF8String], ret,
+                   [attrsBefore fileSize], [attrsAfter fileSize]);
+        }
+        [fm removeItemAtPath:entPath error:nil];
+        printf("[TC-FIX] Re-signed app binaries with ldid (entitlements injected)\n");
+    }
+
+    // Reload trustcache with new CDHashes from re-signed binaries
+    [[DOUIManager sharedInstance] sendLog:@"Reloading TrustCache..." debug:NO];
+    *errOut = [self loadBasebinTrustcache];
+    if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] trustcache reload FAILED: %@", *errOut] debug:NO];
+    } else {
+        [[DOUIManager sharedInstance] sendLog:@"[DBG] trustcache reloaded OK" debug:NO];
+    }
+
     if (removeJailbreakEnabled) {
         *errOut = [self removeJailbreak];
         [self cleanUpPostExploitation];

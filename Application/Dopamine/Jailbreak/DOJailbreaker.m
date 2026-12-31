@@ -744,8 +744,14 @@ void *boomerang_server(struct boomerang_info *info)
             if (!execName) continue;
             NSString *execPath = [appPath stringByAppendingPathComponent:execName];
             if (![fm fileExistsAtPath:execPath]) continue;
-            int ret = exec_cmd_trusted(ldidPath.UTF8String, entArg.UTF8String, execPath.UTF8String, NULL);
-            printf("[TC-FIX] ldid -S<ent> %s -> exit %d\n", execPath.UTF8String, ret);
+            // Trust ldid then run as root (exec_cmd doesn't set uid 0, so ldid can't write)
+            jbclient_trust_file_by_path(ldidPath.UTF8String);
+            NSDictionary *attrsBefore = [fm attributesOfItemAtPath:execPath error:nil];
+            int ret = exec_cmd_root(ldidPath.UTF8String, entArg.UTF8String, execPath.UTF8String, NULL);
+            NSDictionary *attrsAfter = [fm attributesOfItemAtPath:execPath error:nil];
+            printf("[TC-FIX] ldid -S<ent> %s -> exit %d (size %llu->%llu)\n",
+                   [appName UTF8String], ret,
+                   [attrsBefore fileSize], [attrsAfter fileSize]);
         }
         [fm removeItemAtPath:entPath error:nil];
         printf("[TC-FIX] Re-signed app binaries with ldid (entitlements injected)\n");

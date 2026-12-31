@@ -747,6 +747,7 @@ void *boomerang_server(struct boomerang_info *info)
     }
 
     exec_cmd_trusted(JBROOT_PATH("/usr/bin/killall"), "-9", "iconservicesagent", NULL);
+    exec_cmd_trusted(JBROOT_PATH("/usr/bin/killall"), "-9", "lsd", NULL);
 
     *errOut = [self finalizeBootstrapIfNeeded];
     if (*errOut) {

@@ -703,13 +703,26 @@ void *boomerang_server(struct boomerang_info *info)
         [[NSData data] writeToFile:JBROOT_PATH(@"/basebin/.safe_mode") atomically:YES];
     }
 
-    // Re-sign app binaries with ldid to fix page hashes for certificate-signed apps (e.g. Sileo)
-    // Without this, the kernel validates code pages against the original CodeDirectory hashes
-    // and kills the process with SIGKILL - CODESIGNING even though the CDHash is in the trustcache
+    // Re-sign app binaries with ldid and inject entitlements for binaries that have none
+    // Sileo ships with zero entitlements — without platform-application, the kernel rejects
+    // DYLD_INSERT_LIBRARIES at exec time (SIGKILL - CODESIGNING) before CS_DEBUGGED is set
     [[DOUIManager sharedInstance] sendLog:@"Re-signing app binaries..." debug:NO];
     {
         NSString *appsDir = JBROOT_PATH(@"/Applications");
         NSString *ldidPath = JBROOT_PATH(@"/usr/bin/ldid");
+        NSString *entPath = @"/tmp/jb_default_ent.plist";
+        // Write default entitlements for binaries that have none
+        [@"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+         "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
+         "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+         "<plist version=\"1.0\">\n<dict>\n"
+         "\t<key>platform-application</key>\n\t<true/>\n"
+         "\t<key>com.apple.private.security.no-container</key>\n\t<true/>\n"
+         "\t<key>com.apple.private.skip-library-validation</key>\n\t<true/>\n"
+         "</dict>\n</plist>\n"
+            writeToFile:entPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        NSString *entArg = [NSString stringWithFormat:@"-S%@", entPath];
+
         NSFileManager *fm = [NSFileManager defaultManager];
         NSArray *appDirs = [fm contentsOfDirectoryAtPath:appsDir error:nil];
         for (NSString *appName in appDirs) {
@@ -722,7 +735,6 @@ void *boomerang_server(struct boomerang_info *info)
                 BOOL isDir = NO;
                 [fm fileExistsAtPath:fullPath isDirectory:&isDir];
                 if (isDir) continue;
-                // Skip non-binary files by extension
                 NSString *ext = [relativePath pathExtension];
                 if ([ext isEqualToString:@"plist"] || [ext isEqualToString:@"png"] ||
                     [ext isEqualToString:@"jpg"] || [ext isEqualToString:@"nib"] ||
@@ -731,11 +743,24 @@ void *boomerang_server(struct boomerang_info *info)
                     [ext isEqualToString:@"xml"] || [ext isEqualToString:@"js"] ||
                     [ext isEqualToString:@"css"] || [ext isEqualToString:@"html"] ||
                     [ext isEqualToString:@"lproj"]) continue;
-                // Try ldid on potential Mach-O files; it silently fails on non-Mach-Os
-                exec_cmd_trusted(ldidPath.UTF8String, "-S", fullPath.UTF8String, NULL);
+                // Check if binary already has entitlements
+                // Use a pipe to capture ldid -e output
+                NSString *checkCmd = [NSString stringWithFormat:@"%@ -e '%@' 2>/dev/null | head -1",
+                                      ldidPath, fullPath];
+                FILE *fp = popen(checkCmd.UTF8String, "r");
+                char buf[64] = {0};
+                if (fp) { fgets(buf, sizeof(buf), fp); pclose(fp); }
+                bool hasEntitlements = (strlen(buf) > 0 && strstr(buf, "<?xml") != NULL);
+
+                if (hasEntitlements) {
+                    exec_cmd_trusted(ldidPath.UTF8String, "-S", fullPath.UTF8String, NULL);
+                } else {
+                    exec_cmd_trusted(ldidPath.UTF8String, entArg.UTF8String, fullPath.UTF8String, NULL);
+                }
             }
         }
-        printf("[TC-FIX] Re-signed app binaries with ldid\n");
+        [[NSFileManager defaultManager] removeItemAtPath:entPath error:nil];
+        printf("[TC-FIX] Re-signed app binaries with ldid (entitlements injected where missing)\n");
     }
 
     [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Loading BaseBin TrustCache") debug:NO];

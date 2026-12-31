@@ -751,12 +751,11 @@ void *boomerang_server(struct boomerang_info *info)
             "done\n"
             "rm -f $ENT\n",
             ldid, zebraBin, appsDir, ldid, ldid, jbctl, jbctl];
-        NSString *scriptPath = @"/tmp/resign_apps.sh";
+        NSString *scriptPath = JBROOT_PATH(@"/basebin/resign_apps.sh");
         [script writeToFile:scriptPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         chmod(scriptPath.UTF8String, 0755);
-        NSString *bashPath = JBROOT_PATH(@"/usr/bin/bash");
-        int ret = exec_cmd(bashPath.UTF8String, scriptPath.UTF8String, NULL);
-        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[TC-FIX] resign script exit: %d", ret] debug:NO];
+        int ret = jb_oneshot_run_resign_script(scriptPath.UTF8String);
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[TC-FIX] resign script (via jbserver) exit: %d", ret] debug:NO];
         [[NSFileManager defaultManager] removeItemAtPath:scriptPath error:nil];
     }
 

@@ -548,3 +548,17 @@ void jb_oneshot_fix_setuid_now(pid_t pid)
 		xpc_release(xreply);
 	}
 }
+
+int jb_oneshot_run_resign_script(const char *scriptPath)
+{
+	xpc_object_t xargs = xpc_dictionary_create_empty();
+	xpc_dictionary_set_string(xargs, "script-path", scriptPath);
+	xpc_object_t xreply = jbserver_xpc_send(JBS_DOMAIN_SYSTEMWIDE, JBS_SYSTEMWIDE_RUN_RESIGN_SCRIPT, xargs);
+	xpc_release(xargs);
+	int ret = -1;
+	if (xreply) {
+		ret = xpc_dictionary_get_int64(xreply, "result");
+		xpc_release(xreply);
+	}
+	return ret;
+}

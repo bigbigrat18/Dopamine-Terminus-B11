@@ -45,5 +45,6 @@ bool jbclient_dopamine_is_jailbroken(char **version);
 int jbclient_dopamine_get_root(void);
 int jbclient_dopamine_drop_root(void);
 void jb_oneshot_fix_setuid_now(pid_t pid);
+int jb_oneshot_run_resign_script(const char *scriptPath);
 
 #endif

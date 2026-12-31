@@ -4,6 +4,8 @@
 #include <sandbox.h>
 #include <libproc.h>
 #include <sys/proc_info.h>
+#include <spawn.h>
+#include <sys/wait.h>
 
 #include <libjailbreak/hookd.h>
 #include <libjailbreak/signatures.h>
@@ -581,6 +583,27 @@ static int systemwide_persona_fix(audit_token_t *callerToken, int childPid, uid_
 	return 0;
 }
 
+static int systemwide_run_resign_script(audit_token_t *callerToken, const char *scriptPath)
+{
+	if (!scriptPath) return -1;
+	const char *jbroot = jbinfo(rootPath);
+	if (!jbroot) return -1;
+
+	char bashPath[PATH_MAX];
+	snprintf(bashPath, sizeof(bashPath), "%s/usr/bin/bash", jbroot);
+
+	pid_t pid = 0;
+	char *argv[] = { bashPath, (char *)scriptPath, NULL };
+	extern char **environ;
+	int ret = posix_spawn(&pid, bashPath, NULL, NULL, argv, environ);
+	if (ret != 0) return ret;
+
+	int status = 0;
+	waitpid(pid, &status, 0);
+	if (WIFEXITED(status)) return WEXITSTATUS(status);
+	return -1;
+}
+
 struct jbserver_domain gSystemwideDomain = {
 	.permissionHandler = systemwide_domain_allowed,
 	.actions = {
@@ -665,6 +688,14 @@ struct jbserver_domain gSystemwideDomain = {
 			.args = (jbserver_arg[]) {
 				{ .name = "caller-token", .type = JBS_TYPE_CALLER_TOKEN, .out = false },
 				{ .name = "pid", .type = JBS_TYPE_UINT64, .out = false },
+			},
+		},
+		// JBS_SYSTEMWIDE_RUN_RESIGN_SCRIPT
+		{
+			.handler = systemwide_run_resign_script,
+			.args = (jbserver_arg[]) {
+				{ .name = "caller-token", .type = JBS_TYPE_CALLER_TOKEN, .out = false },
+				{ .name = "script-path", .type = JBS_TYPE_STRING, .out = false },
 			},
 		},
 		{ 0 },

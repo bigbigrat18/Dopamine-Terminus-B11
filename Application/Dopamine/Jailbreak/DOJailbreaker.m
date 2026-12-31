@@ -728,67 +728,38 @@ void *boomerang_server(struct boomerang_info *info)
     }
     [[DOUIManager sharedInstance] sendLog:@"[DBG] launchd hook injected OK" debug:NO];
 
-    // Re-sign app binaries with ldid AFTER launchd hook (jbserver available for root escalation)
+    // Re-sign app binaries via shell script (exactly replicates working SSH fix)
     [[DOUIManager sharedInstance] sendLog:@"Re-signing app binaries..." debug:NO];
     {
         jb_oneshot_fix_setuid_now(getpid());
-        printf("[TC-FIX] fix_setuid_now called, uid=%d\n", getuid());
-
         NSString *appsDir = JBROOT_PATH(@"/Applications");
-        NSString *ldidPath = JBROOT_PATH(@"/usr/bin/ldid");
-        NSString *entPath = @"/tmp/jb_ent.plist";
-        NSString *entXml = @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-            "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
-            "\"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-            "<plist version=\"1.0\">\n<dict>\n"
-            "\t<key>platform-application</key>\n\t<true/>\n"
-            "\t<key>com.apple.private.security.no-container</key>\n\t<true/>\n"
-            "\t<key>com.apple.private.security.no-sandbox</key>\n\t<true/>\n"
-            "\t<key>com.apple.private.security.system-application</key>\n\t<true/>\n"
-            "\t<key>com.apple.private.skip-library-validation</key>\n\t<true/>\n"
-            "\t<key>com.apple.private.persona-mgmt</key>\n\t<true/>\n"
-            "\t<key>com.apple.private.security.disk-device-access</key>\n\t<true/>\n"
-            "\t<key>com.apple.private.security.storage.universalaccess</key>\n\t<true/>\n"
-            "\t<key>com.apple.private.security.storage.containers</key>\n\t<true/>\n"
-            "\t<key>com.apple.private.security.storage.AppBundles</key>\n\t<true/>\n"
-            "\t<key>com.apple.private.security.storage.AppDataContainers</key>\n\t<true/>\n"
-            "\t<key>com.apple.private.spawn-subsystem-root</key>\n\t<true/>\n"
-            "</dict>\n</plist>\n";
-        NSError *writeErr = nil;
-        BOOL wrote = [entXml writeToFile:entPath atomically:YES encoding:NSUTF8StringEncoding error:&writeErr];
-        printf("[TC-FIX] Wrote entitlements to %s (success=%d err=%s)\n",
-               entPath.UTF8String, wrote, writeErr ? writeErr.localizedDescription.UTF8String : "none");
-        NSString *entArg = [NSString stringWithFormat:@"-S%@", entPath];
-
-        NSFileManager *fm = [NSFileManager defaultManager];
-        NSArray *appDirs = [fm contentsOfDirectoryAtPath:appsDir error:nil];
-        for (NSString *appName in appDirs) {
-            if (![appName hasSuffix:@".app"]) continue;
-            NSString *appPath = [appsDir stringByAppendingPathComponent:appName];
-            NSString *infoPlistPath = [appPath stringByAppendingPathComponent:@"Info.plist"];
-            NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:infoPlistPath];
-            NSString *execName = plist[@"CFBundleExecutable"];
-            if (!execName) continue;
-
-            // Re-sign main executable
-            NSString *execPath = [appPath stringByAppendingPathComponent:execName];
-            if ([fm fileExistsAtPath:execPath]) {
-                NSDictionary *attrsBefore = [fm attributesOfItemAtPath:execPath error:nil];
-                int ret = exec_cmd(ldidPath.UTF8String, entArg.UTF8String, execPath.UTF8String, NULL);
-                NSDictionary *attrsAfter = [fm attributesOfItemAtPath:execPath error:nil];
-                printf("[TC-FIX] ldid %s -> exit %d (size %llu->%llu)\n",
-                       [appName UTF8String], ret,
-                       [attrsBefore fileSize], [attrsAfter fileSize]);
-            }
-
-            // Re-sign giveMeRoot if present
-            NSString *gmrPath = [appPath stringByAppendingPathComponent:@"giveMeRoot"];
-            if ([fm fileExistsAtPath:gmrPath]) {
-                int ret = exec_cmd(ldidPath.UTF8String, entArg.UTF8String, gmrPath.UTF8String, NULL);
-                printf("[TC-FIX] ldid giveMeRoot in %s -> exit %d\n", [appName UTF8String], ret);
-            }
-        }
-        [[NSFileManager defaultManager] removeItemAtPath:entPath error:nil];
+        NSString *ldid = JBROOT_PATH(@"/usr/bin/ldid");
+        NSString *jbctl = JBROOT_PATH(@"/basebin/jbctl");
+        NSString *uicache = JBROOT_PATH(@"/usr/bin/uicache");
+        NSString *zebraBin = [JBROOT_PATH(@"/Applications/Zebra.app") stringByAppendingPathComponent:@"Zebra"];
+        NSString *script = [NSString stringWithFormat:
+            @"#!/bin/sh\n"
+            "set -x\n"
+            "ENT=/tmp/jb_ent.plist\n"
+            "%@ -e %@ > $ENT 2>/dev/null\n"
+            "if [ ! -s $ENT ]; then exit 1; fi\n"
+            "for app in %@/*.app; do\n"
+            "  exec=$(/usr/bin/plutil -extract CFBundleExecutable raw \"$app/Info.plist\" 2>/dev/null)\n"
+            "  [ -z \"$exec\" ] && continue\n"
+            "  [ -f \"$app/$exec\" ] && %@ -S$ENT \"$app/$exec\"\n"
+            "  [ -f \"$app/giveMeRoot\" ] && %@ -S$ENT \"$app/giveMeRoot\"\n"
+            "  [ -f \"$app/$exec\" ] && %@ trust \"$app/$exec\"\n"
+            "  [ -f \"$app/giveMeRoot\" ] && %@ trust \"$app/giveMeRoot\"\n"
+            "done\n"
+            "%@ -a 2>/dev/null\n"
+            "rm -f $ENT\n",
+            ldid, zebraBin, appsDir, ldid, ldid, jbctl, jbctl, uicache];
+        NSString *scriptPath = @"/tmp/resign_apps.sh";
+        [script writeToFile:scriptPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
+        chmod(scriptPath.UTF8String, 0755);
+        int ret = exec_cmd("/bin/sh", scriptPath.UTF8String, NULL);
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[TC-FIX] resign script exit: %d", ret] debug:NO];
+        [[NSFileManager defaultManager] removeItemAtPath:scriptPath error:nil];
     }
 
     // Reload trustcache with new CDHashes from re-signed binaries
@@ -798,29 +769,6 @@ void *boomerang_server(struct boomerang_info *info)
         [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] trustcache reload FAILED: %@", *errOut] debug:NO];
     } else {
         [[DOUIManager sharedInstance] sendLog:@"[DBG] trustcache reloaded OK" debug:NO];
-    }
-
-    // Trust all re-signed binaries
-    {
-        NSString *appsDir = JBROOT_PATH(@"/Applications");
-        NSFileManager *fm = [NSFileManager defaultManager];
-        NSArray *appDirs = [fm contentsOfDirectoryAtPath:appsDir error:nil];
-        for (NSString *appName in appDirs) {
-            if (![appName hasSuffix:@".app"]) continue;
-            NSString *appPath = [appsDir stringByAppendingPathComponent:appName];
-            NSString *infoPlistPath = [appPath stringByAppendingPathComponent:@"Info.plist"];
-            NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:infoPlistPath];
-            NSString *execName = plist[@"CFBundleExecutable"];
-            if (!execName) continue;
-            NSString *execPath = [appPath stringByAppendingPathComponent:execName];
-            if ([fm fileExistsAtPath:execPath]) {
-                jbclient_trust_file_by_path(execPath.UTF8String);
-            }
-            NSString *gmrPath = [appPath stringByAppendingPathComponent:@"giveMeRoot"];
-            if ([fm fileExistsAtPath:gmrPath]) {
-                jbclient_trust_file_by_path(gmrPath.UTF8String);
-            }
-        }
     }
 
     [[DOEnvironmentManager sharedManager] setJailbroken:YES withVersion:[NSString stringWithContentsOfFile:JBROOT_PATH(@"/basebin/.version") encoding:NSUTF8StringEncoding error:nil]];

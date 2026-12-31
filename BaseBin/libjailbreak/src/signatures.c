@@ -151,13 +151,21 @@ void fat_collect_all_cdhashes(Fat *fat, cdhash_t **cdhashesOut, uint32_t *cdhash
 	__block cdhash_t *cdhashes = NULL;
 	__block uint32_t cdhashCount = 0;
 	fat_enumerate_slices(fat, ^(MachO *macho, bool *stop) {
-		if (macho_is_mappable(macho)) {
+		bool mappable = macho_is_mappable(macho);
+		if (mappable) {
 			cdhash_t cdhash;
-			if (macho_parse_code_signature_any(macho, cdhash)) {
+			bool gotCdhash = macho_parse_code_signature_any(macho, cdhash);
+			if (gotCdhash) {
 				cdhashCount++;
 				cdhashes = realloc(cdhashes, cdhashCount * sizeof(cdhash_t));
 				memcpy(cdhashes[cdhashCount-1], cdhash, sizeof(cdhash));
+			} else {
+				struct mach_header *h = macho_get_mach_header(macho);
+				printf("[TC-DBG] slice cpusubtype=0x%x filetype=%u: no cdhash from code_signature_any\n", h->cpusubtype, h->filetype);
 			}
+		} else {
+			struct mach_header *h = macho_get_mach_header(macho);
+			printf("[TC-DBG] slice cpusubtype=0x%x filetype=%u: NOT mappable, skipped\n", h->cpusubtype, h->filetype);
 		}
 	});
 

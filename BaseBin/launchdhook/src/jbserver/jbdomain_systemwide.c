@@ -521,12 +521,6 @@ static int systemwide_fix_setuid_now(audit_token_t *callerToken, int64_t request
 	pid_t pid = audit_token_to_pid(*callerToken);
 	if (requestedPid != pid) return -1;
 
-	char path[4*MAXPATHLEN];
-	if (proc_pidpath(pid, path, sizeof(path)) <= 0) return -1;
-	char expectedPath[4*MAXPATHLEN];
-	snprintf(expectedPath, sizeof(expectedPath), "%s", JBROOT_PATH("/Applications/Sileo.app/giveMeRoot"));
-	if (strcmp(path, expectedPath) != 0) return -1;
-
 	uint64_t proc = proc_find(pid);
 	if (!proc) return -1;
 	int r = proc_ucred_borrow(pid, proc, proc_ucred(proc_self()), NULL);

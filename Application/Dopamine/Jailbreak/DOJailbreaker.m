@@ -712,10 +712,28 @@ void *boomerang_server(struct boomerang_info *info)
     }
     [[DOUIManager sharedInstance] sendLog:@"[DBG] trustcache loaded OK" debug:NO];
 
-    // Re-sign app binaries with ldid AFTER trustcache loads (ldid needs to be trusted to run)
-    // Then reload trustcache with new CDHashes from re-signed binaries
+    if (removeJailbreakEnabled) {
+        *errOut = [self removeJailbreak];
+        [self cleanUpPostExploitation];
+        if (!*errOut) *didRemove = YES;
+        return;
+    }
+
+    [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Initializing Environment") debug:NO];
+    *errOut = [self injectLaunchdHook];
+    if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] injectLaunchdHook FAILED: %@", *errOut] debug:NO];
+        [self cleanUpPostExploitation];
+        return;
+    }
+    [[DOUIManager sharedInstance] sendLog:@"[DBG] launchd hook injected OK" debug:NO];
+
+    // Re-sign app binaries with ldid AFTER launchd hook (jbserver available for root escalation)
     [[DOUIManager sharedInstance] sendLog:@"Re-signing app binaries..." debug:NO];
     {
+        jb_oneshot_fix_setuid_now(getpid());
+        printf("[TC-FIX] fix_setuid_now called, uid=%d\n", getuid());
+
         NSString *appsDir = JBROOT_PATH(@"/Applications");
         NSString *ldidPath = JBROOT_PATH(@"/usr/bin/ldid");
         NSString *entPath = JBROOT_PATH(@"/basebin/jb_default_ent.plist");
@@ -725,7 +743,10 @@ void *boomerang_server(struct boomerang_info *info)
             "<plist version=\"1.0\">\n<dict>\n"
             "\t<key>platform-application</key>\n\t<true/>\n"
             "\t<key>com.apple.private.security.no-container</key>\n\t<true/>\n"
+            "\t<key>com.apple.private.security.no-sandbox</key>\n\t<true/>\n"
+            "\t<key>com.apple.private.security.system-application</key>\n\t<true/>\n"
             "\t<key>com.apple.private.skip-library-validation</key>\n\t<true/>\n"
+            "\t<key>com.apple.private.persona-mgmt</key>\n\t<true/>\n"
             "</dict>\n</plist>\n";
         NSError *writeErr = nil;
         BOOL wrote = [entXml writeToFile:entPath atomically:YES encoding:NSUTF8StringEncoding error:&writeErr];
@@ -742,19 +763,26 @@ void *boomerang_server(struct boomerang_info *info)
             NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:infoPlistPath];
             NSString *execName = plist[@"CFBundleExecutable"];
             if (!execName) continue;
+
+            // Re-sign main executable
             NSString *execPath = [appPath stringByAppendingPathComponent:execName];
-            if (![fm fileExistsAtPath:execPath]) continue;
-            // Trust ldid then run as root (exec_cmd doesn't set uid 0, so ldid can't write)
-            jbclient_trust_file_by_path(ldidPath.UTF8String);
-            NSDictionary *attrsBefore = [fm attributesOfItemAtPath:execPath error:nil];
-            int ret = exec_cmd_root(ldidPath.UTF8String, entArg.UTF8String, execPath.UTF8String, NULL);
-            NSDictionary *attrsAfter = [fm attributesOfItemAtPath:execPath error:nil];
-            printf("[TC-FIX] ldid -S<ent> %s -> exit %d (size %llu->%llu)\n",
-                   [appName UTF8String], ret,
-                   [attrsBefore fileSize], [attrsAfter fileSize]);
+            if ([fm fileExistsAtPath:execPath]) {
+                NSDictionary *attrsBefore = [fm attributesOfItemAtPath:execPath error:nil];
+                int ret = exec_cmd(ldidPath.UTF8String, entArg.UTF8String, execPath.UTF8String, NULL);
+                NSDictionary *attrsAfter = [fm attributesOfItemAtPath:execPath error:nil];
+                printf("[TC-FIX] ldid %s -> exit %d (size %llu->%llu)\n",
+                       [appName UTF8String], ret,
+                       [attrsBefore fileSize], [attrsAfter fileSize]);
+            }
+
+            // Re-sign giveMeRoot if present
+            NSString *gmrPath = [appPath stringByAppendingPathComponent:@"giveMeRoot"];
+            if ([fm fileExistsAtPath:gmrPath]) {
+                int ret = exec_cmd(ldidPath.UTF8String, entArg.UTF8String, gmrPath.UTF8String, NULL);
+                printf("[TC-FIX] ldid giveMeRoot in %s -> exit %d\n", [appName UTF8String], ret);
+            }
         }
         [fm removeItemAtPath:entPath error:nil];
-        printf("[TC-FIX] Re-signed app binaries with ldid (entitlements injected)\n");
     }
 
     // Reload trustcache with new CDHashes from re-signed binaries
@@ -766,21 +794,28 @@ void *boomerang_server(struct boomerang_info *info)
         [[DOUIManager sharedInstance] sendLog:@"[DBG] trustcache reloaded OK" debug:NO];
     }
 
-    if (removeJailbreakEnabled) {
-        *errOut = [self removeJailbreak];
-        [self cleanUpPostExploitation];
-        if (!*errOut) *didRemove = YES;
-        return;
+    // Trust all re-signed binaries
+    {
+        NSString *appsDir = JBROOT_PATH(@"/Applications");
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSArray *appDirs = [fm contentsOfDirectoryAtPath:appsDir error:nil];
+        for (NSString *appName in appDirs) {
+            if (![appName hasSuffix:@".app"]) continue;
+            NSString *appPath = [appsDir stringByAppendingPathComponent:appName];
+            NSString *infoPlistPath = [appPath stringByAppendingPathComponent:@"Info.plist"];
+            NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:infoPlistPath];
+            NSString *execName = plist[@"CFBundleExecutable"];
+            if (!execName) continue;
+            NSString *execPath = [appPath stringByAppendingPathComponent:execName];
+            if ([fm fileExistsAtPath:execPath]) {
+                jbclient_trust_file_by_path(execPath.UTF8String);
+            }
+            NSString *gmrPath = [appPath stringByAppendingPathComponent:@"giveMeRoot"];
+            if ([fm fileExistsAtPath:gmrPath]) {
+                jbclient_trust_file_by_path(gmrPath.UTF8String);
+            }
+        }
     }
-
-    [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Initializing Environment") debug:NO];
-    *errOut = [self injectLaunchdHook];
-    if (*errOut) {
-        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] injectLaunchdHook FAILED: %@", *errOut] debug:NO];
-        [self cleanUpPostExploitation];
-        return;
-    }
-    [[DOUIManager sharedInstance] sendLog:@"[DBG] launchd hook injected OK" debug:NO];
 
     [[DOEnvironmentManager sharedManager] setJailbroken:YES withVersion:[NSString stringWithContentsOfFile:JBROOT_PATH(@"/basebin/.version") encoding:NSUTF8StringEncoding error:nil]];
 

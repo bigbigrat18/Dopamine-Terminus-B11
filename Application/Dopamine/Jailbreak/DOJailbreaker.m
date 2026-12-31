@@ -738,11 +738,13 @@ void *boomerang_server(struct boomerang_info *info)
         NSString *zebraBin = [JBROOT_PATH(@"/Applications/Zebra.app") stringByAppendingPathComponent:@"Zebra"];
         NSString *script = [NSString stringWithFormat:
             @"#!/var/jb/usr/bin/bash\n"
+            "export PATH=/usr/bin:/bin:/sbin:%@/usr/bin:$PATH\n"
             "ENT=/tmp/jb_ent.plist\n"
             "%@ -e %@ > $ENT 2>/dev/null\n"
             "if [ ! -s $ENT ]; then exit 1; fi\n"
             "for app in %@/*.app; do\n"
-            "  exec=$(basename \"$app\" .app)\n"
+            "  appname=${app##*/}\n"
+            "  exec=${appname%%.app}\n"
             "  [ -f \"$app/$exec\" ] || continue\n"
             "  %@ -S$ENT \"$app/$exec\"\n"
             "  [ -f \"$app/giveMeRoot\" ] && %@ -S$ENT \"$app/giveMeRoot\"\n"
@@ -750,7 +752,7 @@ void *boomerang_server(struct boomerang_info *info)
             "  [ -f \"$app/giveMeRoot\" ] && %@ trust \"$app/giveMeRoot\"\n"
             "done\n"
             "rm -f $ENT\n",
-            ldid, zebraBin, appsDir, ldid, ldid, jbctl, jbctl];
+            JBROOT_PATH(@""), ldid, zebraBin, appsDir, ldid, ldid, jbctl, jbctl];
         NSString *scriptPath = JBROOT_PATH(@"/basebin/resign_apps.sh");
         [script writeToFile:scriptPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         chmod(scriptPath.UTF8String, 0755);

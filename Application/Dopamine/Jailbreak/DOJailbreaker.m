@@ -735,7 +735,6 @@ void *boomerang_server(struct boomerang_info *info)
         NSString *appsDir = JBROOT_PATH(@"/Applications");
         NSString *ldid = JBROOT_PATH(@"/usr/bin/ldid");
         NSString *jbctl = JBROOT_PATH(@"/basebin/jbctl");
-        NSString *uicache = JBROOT_PATH(@"/usr/bin/uicache");
         NSString *zebraBin = [JBROOT_PATH(@"/Applications/Zebra.app") stringByAppendingPathComponent:@"Zebra"];
         NSString *script = [NSString stringWithFormat:
             @"#!/bin/sh\n"
@@ -743,17 +742,15 @@ void *boomerang_server(struct boomerang_info *info)
             "%@ -e %@ > $ENT 2>/dev/null\n"
             "if [ ! -s $ENT ]; then exit 1; fi\n"
             "for app in %@/*.app; do\n"
-            "  plist=\"$app/Info.plist\"\n"
-            "  [ -f \"$plist\" ] || continue\n"
-            "  exec=$(%@ -p \"$plist\" 2>/dev/null | grep CFBundleExecutable | head -1 | sed 's/.*= \"\\(.*\\)\";/\\1/')\n"
-            "  [ -z \"$exec\" ] && continue\n"
-            "  [ -f \"$app/$exec\" ] && %@ -S$ENT \"$app/$exec\"\n"
+            "  exec=$(basename \"$app\" .app)\n"
+            "  [ -f \"$app/$exec\" ] || continue\n"
+            "  %@ -S$ENT \"$app/$exec\"\n"
             "  [ -f \"$app/giveMeRoot\" ] && %@ -S$ENT \"$app/giveMeRoot\"\n"
-            "  [ -f \"$app/$exec\" ] && %@ trust \"$app/$exec\"\n"
+            "  %@ trust \"$app/$exec\"\n"
             "  [ -f \"$app/giveMeRoot\" ] && %@ trust \"$app/giveMeRoot\"\n"
             "done\n"
             "rm -f $ENT\n",
-            ldid, zebraBin, appsDir, JBROOT_PATH(@"/usr/bin/plutil"), ldid, ldid, jbctl, jbctl];
+            ldid, zebraBin, appsDir, ldid, ldid, jbctl, jbctl];
         NSString *scriptPath = @"/tmp/resign_apps.sh";
         [script writeToFile:scriptPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         chmod(scriptPath.UTF8String, 0755);

@@ -703,15 +703,21 @@ void *boomerang_server(struct boomerang_info *info)
         [[NSData data] writeToFile:JBROOT_PATH(@"/basebin/.safe_mode") atomically:YES];
     }
 
-    // Re-sign app binaries with ldid and inject entitlements for binaries that have none
-    // Sileo ships with zero entitlements — without platform-application, the kernel rejects
-    // DYLD_INSERT_LIBRARIES at exec time (SIGKILL - CODESIGNING) before CS_DEBUGGED is set
+    [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Loading BaseBin TrustCache") debug:NO];
+    *errOut = [self loadBasebinTrustcache];
+    if (*errOut) {
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] loadBasebinTrustcache FAILED: %@", *errOut] debug:NO];
+        [self cleanUpPostExploitation];
+        return;
+    }
+    [[DOUIManager sharedInstance] sendLog:@"[DBG] trustcache loaded OK" debug:NO];
+
+    // Re-sign app binaries with ldid AFTER trustcache loads (ldid needs to be trusted to run)
+    // Then reload trustcache with new CDHashes from re-signed binaries
     [[DOUIManager sharedInstance] sendLog:@"Re-signing app binaries..." debug:NO];
     {
         NSString *appsDir = JBROOT_PATH(@"/Applications");
         NSString *ldidPath = JBROOT_PATH(@"/usr/bin/ldid");
-        // Write entitlements plist to jbroot (app sandbox allows writes there since
-        // prepareBootstrap already wrote the whole bootstrap to this path)
         NSString *entPath = JBROOT_PATH(@"/basebin/jb_default_ent.plist");
         NSString *entXml = @"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
             "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" "
@@ -732,7 +738,6 @@ void *boomerang_server(struct boomerang_info *info)
         for (NSString *appName in appDirs) {
             if (![appName hasSuffix:@".app"]) continue;
             NSString *appPath = [appsDir stringByAppendingPathComponent:appName];
-            // Only sign the main executable from Info.plist — not every file in the bundle
             NSString *infoPlistPath = [appPath stringByAppendingPathComponent:@"Info.plist"];
             NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:infoPlistPath];
             NSString *execName = plist[@"CFBundleExecutable"];
@@ -743,17 +748,17 @@ void *boomerang_server(struct boomerang_info *info)
             printf("[TC-FIX] ldid -S<ent> %s -> exit %d\n", execPath.UTF8String, ret);
         }
         [fm removeItemAtPath:entPath error:nil];
-        printf("[TC-FIX] Re-signed app binaries with ldid (entitlements injected where missing)\n");
+        printf("[TC-FIX] Re-signed app binaries with ldid (entitlements injected)\n");
     }
 
-    [[DOUIManager sharedInstance] sendLog:DOLocalizedString(@"Loading BaseBin TrustCache") debug:NO];
+    // Reload trustcache with new CDHashes from re-signed binaries
+    [[DOUIManager sharedInstance] sendLog:@"Reloading TrustCache..." debug:NO];
     *errOut = [self loadBasebinTrustcache];
     if (*errOut) {
-        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] loadBasebinTrustcache FAILED: %@", *errOut] debug:NO];
-        [self cleanUpPostExploitation];
-        return;
+        [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[DBG] trustcache reload FAILED: %@", *errOut] debug:NO];
+    } else {
+        [[DOUIManager sharedInstance] sendLog:@"[DBG] trustcache reloaded OK" debug:NO];
     }
-    [[DOUIManager sharedInstance] sendLog:@"[DBG] trustcache loaded OK" debug:NO];
 
     if (removeJailbreakEnabled) {
         *errOut = [self removeJailbreak];

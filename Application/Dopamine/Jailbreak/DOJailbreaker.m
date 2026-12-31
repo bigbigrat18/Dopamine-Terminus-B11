@@ -749,8 +749,10 @@ void *boomerang_server(struct boomerang_info *info)
             "  %@ trust \"$app/$exec\"\n"
             "  [ -f \"$app/giveMeRoot\" ] && %@ trust \"$app/giveMeRoot\"\n"
             "done\n"
+            "%@ -a 2>/dev/null\n"
+            "killall lsd 2>/dev/null\n"
             "rm -f $ENT\n",
-            ldid, zebraBin, appsDir, ldid, ldid, jbctl, jbctl];
+            ldid, zebraBin, appsDir, ldid, ldid, jbctl, jbctl, JBROOT_PATH(@"/usr/bin/uicache")];
         NSString *scriptPath = @"/tmp/resign_apps.sh";
         [script writeToFile:scriptPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         chmod(scriptPath.UTF8String, 0755);

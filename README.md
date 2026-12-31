@@ -1,16 +1,16 @@
 <img src="https://github.com/opa334/Dopamine/assets/52459150/ed04dd3e-d879-456d-9aa3-d4ed44819c7e" width="64" />
 
-# Dopamine (Terminus Fork)
+# Dopamine (Terminus Fork — iPhone 11)
 
-A rootless semi-untethered jailbreak based on [Dopamine](https://github.com/opa334/Dopamine), extended with the [Terminus](https://github.com/Revealer-team/Terminus) ANE kernel exploit to support iOS 27.0 - 27.2.1 on A12/A13 devices.
+A rootless semi-untethered jailbreak based on [Dopamine](https://github.com/opa334/Dopamine), extended with the [Terminus](https://github.com/Revealer-team/Terminus) ANE kernel exploit to support iOS 27.0 - 27.2.1 on A12/A13 devices. This fork focuses on base iPhone 11 (`iPhone12,1`, A13) compatibility.
 
 ## Supported Versions
 
-- **A12/A13 (arm64e, PPL/TXM):** iOS 15.0 - 18.7.1, iOS 26.0 - 26.0.1, iOS 27.0 - 27.2.1
+- **A12/A13 (arm64e, PPL):** iOS 15.0 - 18.7.1, iOS 26.0 - 26.0.1, iOS 27.0 - 27.2.1
 - **Other arm64e devices (PPL/SPTM):** iOS 15.0 - 17.3.1 (PPL), iOS 17.0 - 17.3.1 (SPTM)
 - **arm64:** iOS 15.0 - 18.7.1
 
-> **Verification note:** The complete jailbreak chain has been verified on iPhone 11 Pro Max (`iPhone12,5`) running iOS 27.2 (`24B119`). Other iOS 27.0 - 27.2.1 devices and builds derive their kernel/ANE layout at runtime and have not been individually validated.
+> **Verification note:** The complete jailbreak chain has been verified on iPhone 11 (`iPhone12,1`) running iOS 27.2.1. Based on [chpeagle7's Dopamine-Terminus](https://github.com/chpeagle7/Dopamine-Terminus) fork which was verified on iPhone 11 Pro Max (`iPhone12,5`).
 
 ## iOS 27 / Terminus Changes
 
@@ -76,7 +76,10 @@ terminus-jb-selftest [finalize]
 ## Credits and License
 
 - [opa334/Dopamine](https://github.com/opa334/Dopamine)
+- [chpeagle7/Dopamine-Terminus](https://github.com/chpeagle7/Dopamine-Terminus)
 - [Revealer-team/Terminus](https://github.com/Revealer-team/Terminus)
 - [opa334/XPF](https://github.com/opa334/XPF), [opa334/ChOma](https://github.com/opa334/ChOma), momentarius, Procursus, Sileo and all upstream contributors.
+- **bigbigrat18** — iPhone 11 port, iOS 27 userspace fixes
+- **Dingo The Dongle**
 
 This project follows the licenses of the upstream components. See `LICENSE.md` and `Application/Dopamine/Resources/LICENSE_*.md` for details.

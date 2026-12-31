@@ -310,14 +310,11 @@ static int spawn_exec_hook_common(bool isExec,
 		}
 	}
 
-	// Pre-spawn CS_DEBUGGED: for jailbreak app binaries, start the process suspended
+	// Pre-spawn CS_DEBUGGED: when injecting systemhook, start the process suspended
 	// so we can set CS_DEBUGGED before dyld runs (fixes AMFI rejecting DYLD_INSERT_LIBRARIES
 	// for binaries without platform-application entitlement, e.g. Sileo/Filza on arm64e)
-	// Only target jbroot /Applications/ to avoid deadlocking system daemons
 	bool hookSuspendedForDebug = false;
-	const char *jbAppsPrefix = JBROOT_PATH("/Applications/");
-	if (shouldInsertJBEnv && set_process_debugged && !isExec && attrStruct
-		&& string_has_prefix(path, jbAppsPrefix)) {
+	if (shouldInsertJBEnv && set_process_debugged && !isExec && attrStruct) {
 		bool willBeSuspended = (personaFixUid == 0 || personaFixGid == 0);
 		if (!willBeSuspended) {
 			short curFlags = 0;
@@ -398,8 +395,7 @@ static int spawn_exec_hook_common(bool isExec,
 
 	// Set CS_DEBUGGED on the child BEFORE it starts running
 	// This must happen before any SIGCONT so AMFI sees CS_DEBUGGED when dyld loads
-	if (shouldInsertJBEnv && set_process_debugged && childPid != -1
-		&& string_has_prefix(path, jbAppsPrefix)) {
+	if (shouldInsertJBEnv && set_process_debugged && childPid != -1) {
 		set_process_debugged((uint64_t)childPid, true);
 	}
 

@@ -737,7 +737,7 @@ void *boomerang_server(struct boomerang_info *info)
         NSString *jbctl = JBROOT_PATH(@"/basebin/jbctl");
         NSString *zebraBin = [JBROOT_PATH(@"/Applications/Zebra.app") stringByAppendingPathComponent:@"Zebra"];
         NSString *script = [NSString stringWithFormat:
-            @"#!/bin/sh\n"
+            @"#!/var/jb/usr/bin/bash\n"
             "ENT=/tmp/jb_ent.plist\n"
             "%@ -e %@ > $ENT 2>/dev/null\n"
             "if [ ! -s $ENT ]; then exit 1; fi\n"
@@ -754,7 +754,8 @@ void *boomerang_server(struct boomerang_info *info)
         NSString *scriptPath = @"/tmp/resign_apps.sh";
         [script writeToFile:scriptPath atomically:YES encoding:NSUTF8StringEncoding error:nil];
         chmod(scriptPath.UTF8String, 0755);
-        int ret = exec_cmd("/bin/sh", scriptPath.UTF8String, NULL);
+        NSString *bashPath = JBROOT_PATH(@"/usr/bin/bash");
+        int ret = exec_cmd(bashPath.UTF8String, scriptPath.UTF8String, NULL);
         [[DOUIManager sharedInstance] sendLog:[NSString stringWithFormat:@"[TC-FIX] resign script exit: %d", ret] debug:NO];
         [[NSFileManager defaultManager] removeItemAtPath:scriptPath error:nil];
     }

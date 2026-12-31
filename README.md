@@ -80,6 +80,5 @@ terminus-jb-selftest [finalize]
 - [Revealer-team/Terminus](https://github.com/Revealer-team/Terminus)
 - [opa334/XPF](https://github.com/opa334/XPF), [opa334/ChOma](https://github.com/opa334/ChOma), momentarius, Procursus, Sileo and all upstream contributors.
 - **bigbigrat18** — iPhone 11 port, iOS 27 userspace fixes
-- **Dingo The Dongle**
 
 This project follows the licenses of the upstream components. See `LICENSE.md` and `Application/Dopamine/Resources/LICENSE_*.md` for details.

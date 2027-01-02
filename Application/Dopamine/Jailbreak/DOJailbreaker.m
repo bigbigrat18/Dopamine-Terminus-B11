@@ -746,6 +746,7 @@ void *boomerang_server(struct boomerang_info *info)
             "  appname=${app##*/}\n"
             "  exec=${appname%%.app}\n"
             "  [ -f \"$app/$exec\" ] || continue\n"
+            "  case \"$appname\" in TrollStore*|Zebra*) %@ trust \"$app/$exec\"; continue;; esac\n"
             "  %@ -S$ENT \"$app/$exec\"\n"
             "  %@ trust \"$app/$exec\"\n"
             "  [ -f \"$app/giveMeRoot\" ] && %@ -S$ENT \"$app/giveMeRoot\" && %@ trust \"$app/giveMeRoot\"\n"
